@@ -108,7 +108,8 @@ test('shared POS opens a shift, prints an offline keyboard checkout once and syn
       price: Number(getComputedStyle(sheet.querySelector('.receipt-line-amount')!).fontWeight),
     }));
     expect(layout.scrollWidth).toBeLessThanOrEqual(Math.ceil(layout.width));
-    expect(layout.title).toBeGreaterThan(layout.base * 1.8);
+    expect(layout.title).toBeGreaterThan(layout.base * 1.25);
+    expect(layout.title).toBeLessThan(layout.base * 1.55);
     expect(layout.price).toBeGreaterThanOrEqual(700);
     await page.emulateMedia({media: 'screen'});
     await receipt.getByRole('button', {name: 'Close', exact: true}).click();

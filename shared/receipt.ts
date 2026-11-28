@@ -46,11 +46,15 @@ function receiptData(order: Order, branch: Branch, settings: Settings, options: 
   if (cartDiscount) charges.push([tr(order.cartDiscount !== undefined || itemDiscount ? 'Cart discount' : 'Discount'), -cartDiscount]);
   if (order.serviceCharge) charges.push([tr('Service charge'), order.serviceCharge]);
   if (order.tax) charges.push([tr('Tax'), order.tax]);
-  const settlement: [string, number][] = [[tr('Paid'), Math.max(0, order.paid - loan)]];
-  for (const payment of order.payments) {
+  const payments = order.payments.filter(payment => payment.method !== 'credit');
+  const paid = Math.max(0, order.paid - loan);
+  const settlement: [string, number][] = [];
+  if (payments.length !== 1 || payments[0].amount !== paid) settlement.push([tr('Paid'), paid]);
+  for (const payment of payments) {
     settlement.push([tr(paymentLabel[payment.method]), payment.amount]);
     if (payment.change > 0) settlement.push([tr('Change'), payment.change]);
   }
+  if (loan) settlement.push([tr('Customer Loan'), loan]);
   if (order.refunded > 0) settlement.push([tr('Refunded'), order.refunded]);
   if (outstanding) settlement.push([tr('Balance due'), outstanding]);
 
@@ -63,7 +67,7 @@ function receiptData(order: Order, branch: Branch, settings: Settings, options: 
     number: order.number,
     lines: order.lines.map(line => ({
       name: locale === 'si' && line.nameSi ? line.nameSi : line.name,
-      quantity: line.quantity + ' ' + tr(line.saleUnit || 'pcs'),
+      quantity: line.quantity + ('saleUnit' in line && typeof line.saleUnit === 'string' ? ' ' + tr(line.saleUnit) : ''),
       unitPrice: line.unitPrice,
       discount: line.discount ?? 0,
       total: line.lineTotal,
@@ -84,18 +88,17 @@ export function receiptMarkup(order: Order, branch: Branch, settings: Settings, 
   const rows = (lines: [string, number][]) => lines.map(([label, amount]) =>
     '<tr><td>' + esc(label) + '</td><td class="receipt-amount">' + signedMoney(amount) + '</td></tr>').join('');
   const lines = data.lines.map(line =>
-    '<li class="receipt-item"><strong class="receipt-item-name">' + esc(line.name) + '</strong>' +
-    '<div class="receipt-item-pricing"><div class="receipt-unit">' +
-    esc(line.quantity) + ' × <b>' + money(line.unitPrice) + '</b>' +
-    (line.discount ? '<small>' + esc(tr('Item discount −')) + ' ' + money(line.discount) + '</small>' : '') +
-    '</div><strong class="receipt-line-amount receipt-amount">' + money(line.total) + '</strong></div>' +
+    '<li class="receipt-item"><div class="receipt-item-pricing"><span class="receipt-item-name">' + esc(line.name) + '</span>' +
+    '<strong class="receipt-line-amount receipt-amount">' + money(line.total) + '</strong></div>' +
+    '<div class="receipt-unit">' + esc(line.quantity) + ' × ' + money(line.unitPrice) + '</div>' +
+    (line.discount ? '<small class="receipt-item-detail">' + esc(tr('Item discount −')) + ' ' + money(line.discount) + '</small>' : '') +
     line.details.map(detail => '<small class="receipt-item-detail">' + esc(detail) + '</small>').join('') + '</li>').join('');
   return '<header class="receipt-heading"><h2>' + esc(data.businessName) + '</h2>' +
     (data.contact.length ? '<p>' + data.contact.map(esc).join('<br>') + '</p>' : '') + '</header>' +
-    '<div class="receipt-meta"><div><span>' + esc(tr('Receipt')) + '</span><strong>' + esc(data.number) + '</strong></div>' +
-    '<div><span>' + esc(tr('Date')) + '</span><span>' + esc(data.date) + '</span></div>' +
-    '<div><span>' + esc(tr('Service')) + '</span><span>' + esc(data.sale) + '</span></div>' +
-    (data.orderDetail ? '<div><span>' + esc(data.orderDetail[0]) + '</span><span>' + esc(data.orderDetail[1]) + '</span></div>' : '') + '</div>' +
+    '<div class="receipt-meta"><div class="receipt-identification"><span>' + esc(tr('Receipt')) + '</span><strong>' + esc(data.number) + '</strong></div>' +
+    '<div class="receipt-meta-row"><span>' + esc(tr('Date')) + '</span><span>' + esc(data.date) + '</span></div>' +
+    '<div class="receipt-meta-row"><span>' + esc(tr('Service')) + '</span><span>' + esc(data.sale) + '</span></div>' +
+    (data.orderDetail ? '<div class="receipt-meta-row"><span>' + esc(data.orderDetail[0]) + '</span><span>' + esc(data.orderDetail[1]) + '</span></div>' : '') + '</div>' +
     (demo ? '<p class="receipt-demo">DEMO — SAMPLE DATA</p>' : '') +
     '<div class="receipt-columns"><span>' + esc(tr('Item')) + '</span><span>' + esc(tr('Amount')) + '</span></div>' +
     '<ul class="receipt-items">' + lines + '</ul>' +
@@ -117,7 +120,7 @@ export function receiptPrintLines(order: Order, branch: Branch, settings: Settin
       : label + '\n' + value.padStart(width);
   };
   const lines: ReceiptLine[] = [
-    {text: data.businessName, style: 'title'},
+    {text: data.businessName, style: 'center'},
     ...data.contact.map(text => ({text, style: 'center' as const})),
     {text: divider},
     {text: 'RECEIPT\n' + data.number, style: 'center'},
@@ -125,7 +128,7 @@ export function receiptPrintLines(order: Order, branch: Branch, settings: Settin
     ...(data.orderDetail ? [{text: data.orderDetail.join(' ')}] : []),
     {text: divider},
     ...data.lines.flatMap<ReceiptLine>(line => [
-      {text: line.name, style: 'bold'},
+      {text: line.name},
       {text: pair(line.quantity + ' x ' + formatAmount(line.unitPrice), line.total), style: 'bold'},
       ...(line.discount ? [{text: pair('Item discount', -line.discount)}] : []),
       ...line.details.map(text => ({text})),
