@@ -1,6 +1,6 @@
 import {lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState, type Ref} from 'react';
 import {Camera, ImagePlus, Link, Search, Upload, X} from 'lucide-react';
-import {isProductImageReference, mediaIdFromReference} from '../../shared/media';
+import {isLegacyInlineProductPhoto, isProductImageReference, MAX_PRODUCT_IMAGE_REFERENCE_LENGTH, mediaIdFromReference} from '../../shared/media';
 import {bundledCatalogPhotos, catalogImageUrl, googlePhotoSearchUrl, matchingCatalogPhotos, photoBarcode, photoQuery, type CatalogPhoto} from '../../shared/product-photo-catalog';
 import {compressFile} from '../lib/media';
 import {isDeviceWorkspace} from '../lib/workspace-mode';
@@ -14,7 +14,7 @@ export interface PhotoPickerHandle {preparePhoto: () => Promise<string | undefin
 
 type ProductSearch = {name: string; barcode: string};
 
-export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = false}: {ref?: Ref<PhotoPickerHandle>; value: string; onChange: (value: string) => void; onBusyChange?: (busy: boolean) => void; disabled?: boolean}) {
+export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = false, suggestAutomatically = true}: {ref?: Ref<PhotoPickerHandle>; value: string; onChange: (value: string) => void; onBusyChange?: (busy: boolean) => void; disabled?: boolean; suggestAutomatically?: boolean}) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
@@ -29,7 +29,7 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
   const query = photoQuery(product.name);
   const barcode = photoBarcode(product.barcode);
   const searchKey = JSON.stringify([query, barcode]);
-  const suggestedPhoto = !value && dismissed !== searchKey && suggestion?.key === searchKey ? suggestion.photo : null;
+  const suggestedPhoto = suggestAutomatically && !value && dismissed !== searchKey && suggestion?.key === searchKey ? suggestion.photo : null;
   const preview = value || suggestedPhoto?.image || "";
 
   useEffect(() => {
@@ -51,7 +51,7 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
   }, []);
 
   useEffect(() => {
-    if (!online || disabled || busy || value || catalogue || dismissed === searchKey || (query.length < 3 && !barcode)) return;
+    if (!suggestAutomatically || !online || disabled || busy || value || catalogue || dismissed === searchKey || (query.length < 3 && !barcode)) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       const bundled = matchingCatalogPhotos(bundledCatalogPhotos, query, barcode);
@@ -71,8 +71,9 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
       setSuggestion(first ? {key: searchKey, photo: first} : null);
     }, 850);
     return () => {window.clearTimeout(timer); controller.abort();};
-  }, [barcode, busy, catalogue, disabled, dismissed, online, query, searchKey, value]);
+  }, [barcode, busy, catalogue, disabled, dismissed, online, query, searchKey, suggestAutomatically, value]);
   const uploaded = /^(?:local-image:|\/api\/media\/)/.test(value);
+  const legacyInline = isLegacyInlineProductPhoto(value);
   const shared=Boolean(sharedCloudSource());
   async function select(file?: File) {
     if (!file || busy) return;
@@ -109,9 +110,9 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
   return <div ref={picker} className="photo-picker product-field-full">
     <div className="photo-picker-heading"><span>Product photo</span><small>Camera, file or image link</small></div>
     <div className="photo-picker-content">
-      <div className="photo-picker-preview">{preview && isProductImageReference(preview) ? <ProductPhoto src={preview} alt="Product photo preview" showCredit referrerPolicy="no-referrer" onError={() => {if (suggestedPhoto) setDismissed(searchKey);}} /> : <ImagePlus size={28} />}</div>
+      <div className="photo-picker-preview">{preview && (isProductImageReference(preview) || legacyInline) ? <ProductPhoto src={preview} alt="Product photo preview" showCredit referrerPolicy="no-referrer" onError={() => {if (suggestedPhoto) setDismissed(searchKey);}} /> : <ImagePlus size={28} />}</div>
       <div className="photo-picker-controls">
-        <label className="photo-picker-link" htmlFor={`${id}-url`}><Link size={14} /><input id={`${id}-url`} className="input" aria-label="Photo URL" type="text" maxLength={500} placeholder="https://example.com/photo.jpg" value={uploaded ? '' : value} disabled={disabled || busy} onChange={event => {onChange(event.target.value); setError('');}} /></label>
+        <label className="photo-picker-link" htmlFor={`${id}-url`}><Link size={14} /><input id={`${id}-url`} className="input" aria-label="Photo URL" type="text" maxLength={MAX_PRODUCT_IMAGE_REFERENCE_LENGTH} placeholder="https://example.com/photo.jpg" value={uploaded || legacyInline ? '' : value} disabled={disabled || busy} onChange={event => {onChange(event.target.value); setError('');}} /></label>
         <div className="photo-picker-buttons"><button type="button" className="button button-ghost" disabled={disabled || busy} onClick={() => camera.current?.click()}><Camera size={14} />Take photo</button><button type="button" className="button button-ghost" disabled={disabled || busy} onClick={() => input.current?.click()}><Upload size={14} />{busy ? 'Preparing photo…' : 'Choose photo'}</button>
         <button type="button" className="button button-ghost" disabled={disabled || busy} aria-expanded={!!catalogue} onClick={event => {
           if (catalogue) {setCatalogue(null); return;}
@@ -130,7 +131,7 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
     {catalogue && <Suspense fallback={<small role="status">Opening photo catalogue…</small>}>
       <ProductPhotoCatalogue {...catalogue} onChoose={chooseCataloguePhoto} onClose={() => setCatalogue(null)} />
     </Suspense>}
-    {value && !isProductImageReference(value) && <p className="error-message" role="alert">Use an HTTPS image link or upload a photo.</p>}
+    {value && !legacyInline && !isProductImageReference(value) && <p className="error-message" role="alert">Use an HTTPS image link or upload a photo.</p>}
     {error && <p className="error-message" role="alert">{error}</p>}
   </div>;
 }

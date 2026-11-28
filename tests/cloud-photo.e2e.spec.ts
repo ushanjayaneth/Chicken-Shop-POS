@@ -2,7 +2,7 @@ import {test, expect, type Page} from '@playwright/test';
 import staticPlugin from '@fastify/static';
 import {resolve} from 'node:path';
 import {createApp} from '../server/app';
-import {MemoryMonitorStore} from '../server/monitor/store';
+import {MemoryMonitorStore, recordKey} from '../server/monitor/store';
 import type {MediaRecord} from '../shared/media';
 
 test.setTimeout(120000);
@@ -106,5 +106,74 @@ test('camera and file product photos compress offline, survive reload and sync t
     const cachedPhoto = remote.locator('.product-card').filter({has: remote.getByRole('heading', {name: 'Offline Photo Product', exact: true})}).locator('img');
     await expect(cachedPhoto).toBeVisible(); await expect.poll(() => cachedPhoto.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     expect(errors).toEqual([]);
+  } finally {await context.close(); await phone.close(); await app.close();}
+});
+
+
+test('editing an imported product retains its draft on outside click and syncs offline edits with the original photo', async ({browser}) => {
+  const store = new MemoryMonitorStore();
+  const app = await createApp({databasePath: ':memory:', seed: true, monitor: {store, env: {CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: 'p'.repeat(64)}}});
+  await app.register(staticPlugin, {root: resolve('dist'), wildcard: false});
+  const origin = await app.listen({host: '127.0.0.1', port: 0});
+  const context = await browser.newContext({viewport: {width: 1440, height: 1000}, serviceWorkers: 'allow'});
+  const phone = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
+  const page = await context.newPage();
+  try {
+    await page.goto(origin); await signIn(page); await installedCache(page);
+    const photo = await page.evaluate(() => {
+      const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512;
+      const ctx = canvas.getContext('2d')!, pixels = ctx.createImageData(512, 512);
+      let seed = 12345;
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+        pixels.data[i] = seed & 255; pixels.data[i + 1] = seed >>> 8 & 255; pixels.data[i + 2] = seed >>> 16 & 255; pixels.data[i + 3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0);
+      return canvas.toDataURL('image/png');
+    });
+    expect(photo.length).toBeGreaterThan(690_000);
+    const source = (await store.list()).find(row => row.ready && row.shared)!;
+    const projection = (await store.get(source.sourceId))!;
+    const categoryId = Object.values(projection.records).find(row => row.kind === 'category')!.id;
+    const id = 'legacy-import-test';
+    const key = recordKey('menu', id);
+    projection.records[key] = {kind: 'menu', id, branchId: null, value: {
+      id, categoryId, name: 'Imported chicken', nameSi: 'Imported chicken', description: '', price: 45000, cost: 20000,
+      image: photo, available: true, stockMode: 'untracked', saleUnit: 'pcs', preparationMinutes: 0,
+    }};
+    projection.source.dataVersion = (projection.source.dataVersion ?? 0) + 1;
+    const revision = projection.revision++;
+    expect(await store.replace(source.sourceId, revision, projection)).toBe(true);
+    await page.reload();
+    const card = page.locator('.product-card').filter({has: page.getByRole('heading', {name: 'Imported chicken', exact: true})});
+    await expect(card).toBeVisible();
+    await page.getByRole('button', {name: 'Products', exact: true}).click();
+    await page.getByRole('button', {name: 'Edit Imported chicken', exact: true}).click();
+    const dialog = page.getByRole('dialog', {name: 'Edit product', exact: true});
+    const price = dialog.getByLabel('Selling price (LKR)', {exact: true});
+    await expect.poll(() => dialog.getByAltText('Product photo preview', {exact: true}).evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(512);
+    await price.fill('475');
+    await page.mouse.click(4, 4);
+    await expect(dialog).toBeVisible();
+    await expect(price).toHaveValue('475');
+    await dialog.getByRole('button', {name: 'Save product', exact: true}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(async () => (await store.get(source.sourceId))!.records[key].value.price).toBe(47500);
+
+    await context.setOffline(true);
+    await page.getByRole('button', {name: 'Edit Imported chicken', exact: true}).click();
+    await price.fill('499');
+    await dialog.getByRole('button', {name: 'Save product', exact: true}).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await store.get(source.sourceId))!.records[key].value.price).toBe(47500);
+    await context.setOffline(false);
+    await expect.poll(async () => (await store.get(source.sourceId))!.records[key].value.price, {timeout: 30000}).toBe(49900);
+    expect((await store.get(source.sourceId))!.records[key].value.image === photo).toBe(true);
+
+    const remote = await phone.newPage();
+    await remote.goto(origin); await signIn(remote);
+    const synced = remote.locator('.product-card').filter({has: remote.getByRole('heading', {name: 'Imported chicken', exact: true})});
+    await expect(synced).toContainText('499.00');
+    await expect.poll(() => synced.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(512);
   } finally {await context.close(); await phone.close(); await app.close();}
 });
