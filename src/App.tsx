@@ -1,4 +1,5 @@
 import {chickenShop} from '../shared/chicken-shop';
+import {playNavigationTap, useNavigationFeedback} from "./lib/navigation-feedback";
 import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -297,6 +298,7 @@ function WorkspaceApp() {
   useEffect(()=>{if(!user)return;return startPeripheralConnections(branchId);},[branchId,user?.id]);
   // Restaurant-only links from copied bookmarks never render in the retail template.
   const page: Page = ["tables","kitchen","production"].includes(route.page) ? "pos" : route.page;
+  const navigationFeedback = useNavigationFeedback(user && data?.branch.id === branchId ? page : null);
   useEffect(()=>{if(["tables","kitchen","production"].includes(route.page))routeTo("pos",null,true);},[route.page,routeTo]);
   const [loadError, setLoadError] = useState("");
   const [hubOnline, setHubOnline] = useState(true);
@@ -727,7 +729,8 @@ function WorkspaceApp() {
             if(admin.unlocked){lockAdmin(sharedCloudSource());if(adminPages.has(page))routeTo('pos',null,true);notify('Admin access locked.');}
             else{setAdminError('');setAdminPin('');setAdminDialog(true);}
           }:undefined} unlocked={admin.unlocked}/>
-          <nav className="sidebar-scroll" aria-label="Main navigation">
+          <nav className="sidebar-scroll" ref={navigationFeedback.nav} aria-label="Main navigation">
+            <span className="nav-motion-highlight" ref={navigationFeedback.highlight} hidden aria-hidden="true" />
             {navigation.map((group) => (
               <div key={group.label}>
                 <div className="nav-label">{group.label}</div>
@@ -738,7 +741,10 @@ function WorkspaceApp() {
                       key={item.id}
                       title={item.label}
                       className={`nav-item ${page === item.id ? "active" : ""}`}
-                      onClick={() => navigate(item.id as Page)}
+                      onClick={() => {
+                        if (page !== item.id) playNavigationTap();
+                        navigate(item.id as Page);
+                      }}
                       aria-current={page === item.id ? "page" : undefined}
                     >
                       <item.icon size={17} strokeWidth={1.6} />
@@ -894,7 +900,7 @@ function WorkspaceApp() {
               </div>
             )}
           </header>
-          <div className="workspace">
+          <div className="workspace" ref={navigationFeedback.workspace}>
             {sharedCloudSource()&&(data.sync.cloudOnline===false||data.sync.pending>0)&&<div className="notice-banner" role="status"><WifiOff size={16}/><span>{data.sync.cloudOnline===false?'Working offline. Bills, payments and receipts are saved on this device.':'Your saved bills are uploading.'} {data.sync.pending>0?`${data.sync.pending} saved updates waiting to sync. `:''}They upload automatically when this app can reach the cloud.{data.sync.lastError?` ${data.sync.lastError}`:''}</span></div>}
             {!hubOnline && (
               <div className="notice-banner">

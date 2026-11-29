@@ -1,0 +1,21 @@
+.sidebar-scroll {
+  position: relative;
+}
+
+.sidebar-scroll > .nav-motion-highlight {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: top left;
+}
+
+.sidebar-scroll[data-feedback-moving] .nav-item[aria-current="page"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+@media print, (prefers-reduced-motion: reduce) {
+  .nav-motion-highlight {
+    display: none;
+  }
+}
