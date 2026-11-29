@@ -10,7 +10,17 @@ export function PageLoading({label}: {label: string}) {
 }
 
 const headingSelector = '.page-heading, .management-page-heading, .management-heading';
-const detailSelector = '.management-stats, .operations-toolbar, .catalog-tools, .register-controls, .cash-shift-banner';
+const pageDetails: Partial<Record<Page, {selector: string; motion: 'slide' | 'rise' | 'fade'}>> = {
+  pos: {selector: '.catalog-tools, .register-controls', motion: 'slide'},
+  orders: {selector: '.operation-stat', motion: 'rise'},
+  'sales-history': {selector: '.operations-toolbar', motion: 'slide'},
+  'held-bills': {selector: '.operations-toolbar', motion: 'rise'},
+  products: {selector: '.product-summary-card', motion: 'rise'},
+  overview: {selector: '.management-stats .panel', motion: 'fade'},
+  finance: {selector: '.cash-shift-banner, .cash-drawer-movement-title', motion: 'slide'},
+  reports: {selector: '.management-card-heading', motion: 'rise'},
+  settings: {selector: '.preference-heading, .settings-card h2', motion: 'fade'},
+};
 
 export function PageReveal({page}: {page: Page}) {
   const marker = useRef<HTMLSpanElement>(null);
@@ -21,12 +31,17 @@ export function PageReveal({page}: {page: Page}) {
     const narrow = lightweightMotion();
     const heading = workspace.querySelector<HTMLElement>(headingSelector);
     const title = heading?.querySelector<HTMLElement>('h1') ?? workspace.querySelector<HTMLElement>('h1');
-    const details = workspace.querySelector<HTMLElement>(detailSelector);
-    // Animate at most two small sections. Large tables, charts, product grids
-    // and the cart render immediately without allocating large compositor layers.
+    const children = pageDetails[page];
+    const details = children ? Array.from(workspace.querySelectorAll<HTMLElement>(children.selector)).slice(0, narrow ? 1 : 3) : [];
+    const from = children?.motion === 'slide' ? 'translateX(-5px)' :
+      children?.motion === 'rise' ? 'translateY(4px)' : 'translate(0)';
+    const options = {duration: narrow ? 92 : 130, easing: 'cubic-bezier(.18,.72,.35,1)'};
     const animations = [
-      title?.animate?.([{opacity: .60}, {opacity: 1}], {duration: narrow ? 85 : 100, easing: 'ease-out'}),
-      details?.animate?.([{opacity: .72}, {opacity: 1}], {duration: narrow ? 95 : 125, easing: 'ease-out'}),
+      title?.animate?.([{opacity: .72}, {opacity: 1}], {...options, duration: narrow ? 76 : 100}),
+      ...details.map((detail, index) => detail.animate?.(
+        [{opacity: .76, transform: from}, {opacity: 1, transform: 'translate(0)'}],
+        {...options, delay: narrow ? 0 : index * 18},
+      )),
     ];
     return () => animations.forEach(animation => animation?.cancel());
   }, [page]);
