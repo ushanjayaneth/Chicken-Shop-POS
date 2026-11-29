@@ -43,7 +43,7 @@ export function supportsOfflineCloudCommand(inputPath:string,inputMethod:string)
   if(method==='POST'&&['/hr/employees','/hr/attendance','/hr/transactions','/hr/payroll'].includes(path))return true;
   if(method==='PATCH'&&/^\/hr\/employees\/[^/]+$/.test(path))return true;
   if(method==='POST'&&['/orders','/customers','/shifts/open','/expenses','/held-bills','/categories','/menu','/inventory','/inventory/adjust','/inventory/wastage','/production','/suppliers','/purchases','/media'].includes(path))return true;
-  if(method==='POST'&&/^\/(?:orders\/[^/]+\/(?:payments|refunds)|customers\/[^/]+\/collections|suppliers\/[^/]+\/payments|shifts\/[^/]+\/close)$/.test(path))return true;
+  if(method==='POST'&&/^\/(?:orders\/[^/]+\/(?:payments|refunds)|customers\/[^/]+\/collections|suppliers\/[^/]+\/payments|shifts\/[^/]+\/(?:close|drawer-movements))$/.test(path))return true;
   if(method==='PATCH'&&/^\/orders\/[^/]+\/status$/.test(path))return true;
   if(method==='PATCH'&&/^\/(?:categories|menu|inventory)\/[^/]+$/.test(path))return true;
   if(method==='DELETE'&&/^\/categories\/[^/]+$/.test(path))return true;
