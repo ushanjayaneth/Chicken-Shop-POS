@@ -30,38 +30,45 @@ export function playNavigationTap() {
   }
 }
 
+export function reducedMotion() {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function lightweightMotion() {
+  const memory = (navigator as Navigator & {deviceMemory?: number}).deviceMemory;
+  return (memory !== undefined && memory <= 2) || matchMedia('(pointer: coarse)').matches;
+}
+
 export function useNavigationFeedback(page: Page | null) {
   const nav = useRef<HTMLElement>(null);
   const highlight = useRef<HTMLSpanElement>(null);
-  const workspace = useRef<HTMLDivElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   const movement = useRef<Animation | null>(null);
-  const reveal = useRef<Animation | null>(null);
 
   useLayoutEffect(() => {
     const list = nav.current, marker = highlight.current;
-    if (!list || !marker) {previous.current = null; return;}
+    if (!list || !marker) {
+      previous.current = null;
+      return;
+    }
+
     const active = list.querySelector<HTMLElement>('[aria-current="page"]');
     const old = previous.current;
     previous.current = active;
-    if (!old || old === active) return;
+    if (!active || !old || old === active || reducedMotion()) return;
 
+    // Touch and memory-constrained devices skip the moving overlay and its
+    // geometry reads. The active button changes in the same paint as the route.
+    if (lightweightMotion()) return;
     const from = (movement.current ? marker : old).getBoundingClientRect();
     movement.current?.cancel();
     movement.current = null;
     marker.hidden = true;
-    delete list.dataset.feedbackMoving;
-    reveal.current?.cancel();
-    reveal.current = null;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    reveal.current = workspace.current?.animate?.([{opacity: .72}, {opacity: 1}], {
-      duration: 145, easing: 'ease-out',
-    }) ?? null;
-    if (!active || !marker.animate) return;
+    if (!marker.animate) return;
 
     const area = list.getBoundingClientRect();
     const to = active.getBoundingClientRect();
-    if (area.right <= 0 || !from.width || from.bottom <= area.top || from.top >= area.bottom ||
+    if (!from.width || !to.width || from.bottom <= area.top || from.top >= area.bottom ||
         to.bottom <= area.top || to.top >= area.bottom) return;
 
     const style = getComputedStyle(active);
@@ -73,22 +80,19 @@ export function useNavigationFeedback(page: Page | null) {
       background: style.background,
       border: style.border,
       borderRadius: style.borderRadius,
-      boxShadow: style.boxShadow,
     });
     marker.hidden = false;
-    list.dataset.feedbackMoving = 'true';
     const animation = marker.animate([
-      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`},
-      {transform: 'translate(0, 0) scale(1, 1)'},
-    ], {duration: 190, easing: 'cubic-bezier(.2, .65, .25, 1)'});
+      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: .48},
+      {transform: 'translate(0, 0)', opacity: 0},
+    ], {duration: 95, easing: 'cubic-bezier(.2, .75, .3, 1)'});
     movement.current = animation;
     animation.onfinish = () => {
       if (movement.current !== animation) return;
       movement.current = null;
       marker.hidden = true;
-      delete list.dataset.feedbackMoving;
     };
   }, [page]);
 
-  return {nav, highlight, workspace};
+  return {nav, highlight};
 }

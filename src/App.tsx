@@ -1,5 +1,6 @@
 import {chickenShop} from '../shared/chicken-shop';
 import {playNavigationTap, useNavigationFeedback} from "./lib/navigation-feedback";
+import {PageLoading, PageReveal} from "./components/PageFeedback";
 import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -900,7 +901,7 @@ function WorkspaceApp() {
               </div>
             )}
           </header>
-          <div className="workspace" ref={navigationFeedback.workspace}>
+          <div className="workspace workspace-motion">
             {sharedCloudSource()&&(data.sync.cloudOnline===false||data.sync.pending>0)&&<div className="notice-banner" role="status"><WifiOff size={16}/><span>{data.sync.cloudOnline===false?'Working offline. Bills, payments and receipts are saved on this device.':'Your saved bills are uploading.'} {data.sync.pending>0?`${data.sync.pending} saved updates waiting to sync. `:''}They upload automatically when this app can reach the cloud.{data.sync.lastError?` ${data.sync.lastError}`:''}</span></div>}
             {!hubOnline && (
               <div className="notice-banner">
@@ -908,7 +909,7 @@ function WorkspaceApp() {
                 saved data; new orders stay as drafts until you reconnect.
               </div>
             )}
-            <Suspense fallback={<Spinner label="Opening page"/>}>{adminLocked&&adminPages.has(page)?<Spinner label="Opening the register"/>:page === "pos" ? (
+            <Suspense fallback={<PageLoading label="Opening page"/>}><>{adminLocked&&adminPages.has(page)?<Spinner label="Opening the register"/>:page === "pos" ? (
               <POS
                 selectedOrderId={selectedOrder}
                 onSelectOrder={setSelectedOrder}
@@ -923,8 +924,8 @@ function WorkspaceApp() {
             ) : page === 'team' ? (
               <StaffWorkspace/>
             ) : page==='settings'&&!['owner','manager'].includes(user.role) ? <><div className="page-heading"><div><div className="eyebrow">MAKE IT YOURS</div><h1>Settings<span className="heading-period">.</span></h1><p className="page-subtitle">Display, shortcuts, receipts and devices.</p></div></div><WorkspacePreferences/></> : (
-              adminLocked&&page==='finance'?<CashierShift/>:adminLocked&&page==='settings'?<WorkspacePreferences/>:<Suspense fallback={<Spinner label="Opening page"/>}><Management page={page} /></Suspense>
-            )}</Suspense>
+              adminLocked&&page==='finance'?<CashierShift/>:adminLocked&&page==='settings'?<WorkspacePreferences/>:<Management page={page} />
+            )}<PageReveal page={page} /></></Suspense>
             <div className="footer-line">
               <span>
                 <ShieldCheck size={10} /> {deviceMode?'Device workspace · Saved locally':'Local-first retail workspace'}
