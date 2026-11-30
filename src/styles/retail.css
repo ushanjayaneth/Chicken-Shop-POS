@@ -36,13 +36,13 @@
   font-size: 11px;
   font-weight: 600;
 }
-.price-mode-switch > button:first-child.active {
+.price-mode-switch > button:first-of-type.active {
   color: var(--shop-gold);
   background: #ffbb2828;
   border-color: #ffcb4eba;
   box-shadow: 0 0 12px #ffc04425;
 }
-.price-mode-switch > button:last-child.active {
+.price-mode-switch > button:last-of-type.active {
   color: #b4e4ff;
   background: #2169bf64;
   border-color: #60bbffab;

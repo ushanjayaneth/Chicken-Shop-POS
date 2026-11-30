@@ -1,3 +1,4 @@
+import {usePriceModeMotion} from '../lib/price-mode-motion';
 import {isWeightedUnit,lineAmount,roundSaleQuantity,salePrice,type PriceMode} from '../../shared/retail';
 import ProductPhoto from '../components/ProductPhoto';
 import NumberPad from '../components/NumberPad';
@@ -71,6 +72,7 @@ export default function POS({
   const preferences = useDevicePreferences();
   const [priceMode,setPriceMode]=useState<PriceMode>(()=>{try{return localStorage.getItem('retail-price-mode')==='wholesale'?'wholesale':'retail';}catch{return 'retail';}});
   const pricedMenu=useMemo(()=>data.menu.map(item=>({...item,price:salePrice(item,priceMode)})),[data.menu,priceMode]);
+  const priceIndicator = usePriceModeMotion(priceMode);
   function changePriceMode(mode:PriceMode){if(busy||activeOrder||mode===priceMode)return;setPriceMode(mode);setOrderCommand(commandId());try{localStorage.setItem('retail-price-mode',mode);}catch{}}
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
@@ -625,7 +627,7 @@ export default function POS({
                 </select>
               </label>
             </div>
-            <div className="price-mode-switch" role="group" aria-label="Selling price mode">
+            <div className="price-mode-switch" role="group" aria-label="Selling price mode"><span className="price-mode-indicator" ref={priceIndicator} hidden aria-hidden="true" />
               <button type="button" className={priceMode === 'retail' ? 'active' : ''} aria-pressed={priceMode === 'retail'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('retail')}>
                 <ShoppingBag size={14} /> Retail
               </button>
