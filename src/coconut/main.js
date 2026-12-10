@@ -1,237 +1,481 @@
-import Dexie from 'dexie';
-import '@fontsource-variable/inter';
-import {registerSW} from 'virtual:pwa-register';
-import * as CoconutLedger from '../../shared/coconut/coconut-ledger.mjs';
-import {applyCoconutCommand, buildCoconutCommand, ledgerCollections, validId} from '../../shared/coconut/workspace.mjs';
-import {createLocalCredential, verifyLocalPin} from '../lib/local/auth';
-import {CoconutMgr} from './manager.js';
-import {open80mmPrintWindow} from './receipt.js';
-import './workspace.css';
+import Dexie from "dexie";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource/noto-sans-sinhala/600.css";
+import { registerSW } from "virtual:pwa-register";
+import {
+  applyCoconutCommand,
+  buildCoconutCommand,
+  ledgerCollections,
+} from "../../shared/coconut/workspace.mjs";
+import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
+import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
+import {
+  installInstructions,
+  isAppInstalled,
+  requestAppInstall,
+  subscribeToAppInstall,
+} from "../lib/app-install";
+import { animateOpening, refreshRetail, renderRetail } from "./retail.js";
+import "./workspace.css";
+import "./login.css";
 
-const db = new Dexie('chicken-house-coconut-v1');
-db.version(1).stores({workspace: ''});
-const el = id => document.getElementById(id);
-const form = el('ccLogin');
-const pinInput = el('ccPin');
-const content = el('ccWorkspace');
-const status = el('ccConnection');
-const signOut = el('ccSignOut');
-const S = {};
-const load = () => db.workspace.get('current');
-const save = state => db.workspace.put(state, 'current');
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
-  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
-})[char]);
+const db = new Dexie("chicken-house-coconut-v1");
+db.version(1).stores({ workspace: "" });
+const load = () => db.workspace.get("current");
+const put = (state) => db.workspace.put(state, "current");
+const transact = (task) => db.transaction("rw", db.workspace, task);
+const el = (id) => document.getElementById(id);
+const gate = el("ccGate");
+const gateStatus = el("ccGateStatus");
+const form = el("ccLogin");
+const pinInput = el("ccPin");
+const loginError = el("ccLoginError");
+const loginSubmit = el("ccLoginSubmit");
+const install = el("ccInstall");
+const workspace = el("ccWorkspace");
+const reconnect = el("ccReconnect");
+const signOut = el("ccSignOut");
+const status = el("ccConnection");
+const history = el("ccHistory");
+const pendingExport = el("ccPending");
+
 let signedIn = false;
 let syncing;
-let toastTimer;
+let refreshRequested = false;
+let connectionState = "offline";
+let channel;
 
-function setStatus(state, message) {
+function setStatus(state, message, pending = 0) {
+  connectionState = state;
   status.dataset.state = state;
   status.textContent = message;
+  reconnect.hidden = state !== "reauthenticate";
+  pendingExport.hidden = !pending;
 }
-function toast(message) {
-  const output = el('ccToast');
-  output.textContent = message;
-  output.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { output.hidden = true; }, 5000);
+
+function showLogin(message) {
+  gate.classList.toggle("reconnect", signedIn);
+  workspace.inert = signedIn;
+  el("ccCancelLogin").hidden = !signedIn;
+  form.hidden = false;
+  gateStatus.textContent = message;
+  setLoginError("");
+  gate.hidden = false;
 }
+
+function setLoginError(message) {
+  loginError.textContent = message;
+  loginError.hidden = !message;
+  if (message) pinInput.setAttribute("aria-invalid", "true");
+  else pinInput.removeAttribute("aria-invalid");
+}
+
+function hideLogin() {
+  gate.hidden = true;
+  form.hidden = true;
+  workspace.inert = false;
+}
+
 async function cloud(action, body) {
-  const response = await fetch('/api/coconut?action=' + action, {
-    method: body === undefined ? 'GET' : 'POST', credentials:'same-origin',
-    headers: {'Content-Type':'application/json'},
+  const response = await fetch("/api/coconut?action=" + action, {
+    method: body === undefined ? "GET" : "POST",
+    credentials: "same-origin",
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
-  const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error ?? 'Coconut cloud is unavailable.'), {status:response.status});
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw Object.assign(
+      new Error(result.error ?? "Coconut cloud is unavailable."),
+      { status: response.status },
+    );
   return result;
 }
-function workingSnapshot(state) {
-  return state.pending.reduce((snapshot, command) => applyCoconutCommand(snapshot,command).snapshot, state.snapshot);
-}
-async function loadAll() {
-  const state = await load();
-  if (!signedIn || !state?.snapshot) return;
-  const snapshot = workingSnapshot(state);
-  S.settings = snapshot.settings.main;
-  for (const name of ledgerCollections) {
-    S[name] = Object.entries(snapshot[name] ?? {}).map(([id, row]) => ({...row, id}));
+
+function effectiveSnapshot(state) {
+  try {
+    return state.pending.reduce(
+      (snapshot, command) => applyCoconutCommand(snapshot, command).snapshot,
+      state.snapshot,
+    );
+  } catch (error) {
+    if (error.code === "SYNC_CONFLICT" && state.optimistic)
+      return state.optimistic;
+    throw error;
   }
-  CoconutMgr.init();
-  CoconutMgr.switchTab(CoconutMgr._tab);
+}
+
+function previousLedger(snapshot) {
+  return Object.fromEntries([
+    ...ledgerCollections.map((collection) => [
+      collection,
+      snapshot[collection] ?? {},
+    ]),
+    ["openingFloats", snapshot.settings?.main?.coconutOpeningFloats ?? {}],
+  ]);
+}
+
+function refreshDisplay(state) {
+  if (!signedIn || !state?.trusted) return;
+  const snapshot = effectiveSnapshot(state);
+  history.hidden = !Object.values(previousLedger(snapshot)).some(
+    (rows) => Object.keys(rows).length,
+  );
+  pendingExport.hidden = !state.pending.length;
+  refreshRetail(retailView(snapshot));
+}
+
+async function persistRetail(before, after) {
+  if (!signedIn) throw new Error("Sign in before saving an entry.");
+  const operations = retailOperations(before, after);
+  if (!operations.length) return before;
+  const view = await transact(async () => {
+    const state = await load();
+    if (!state?.trusted || !signedIn)
+      throw new Error("Sign in before saving an entry.");
+    const snapshot = effectiveSnapshot(state);
+    const current = retailView(snapshot);
+    const changed = new Set(
+      retailOperations(before, current).map((operation) => operation.path),
+    );
+    if (operations.some((operation) => changed.has(operation.path))) {
+      throw new Error(
+        "This record changed on another device. Reopen the screen and review the latest data.",
+      );
+    }
+    const command = buildCoconutCommand(
+      snapshot,
+      operations,
+      crypto.randomUUID(),
+    );
+    const next = applyCoconutCommand(snapshot, command).snapshot;
+    await put({
+      ...state,
+      pending: [...state.pending, command],
+      optimistic: next,
+    });
+    return retailView(next);
+  });
+  channel?.postMessage("saved");
+  void requestSync();
+  return view;
 }
 
 async function sync() {
   if (!signedIn) return;
+  let state = await load();
+  if (!state?.trusted) return;
+  const pending = state.pending.length;
   if (!navigator.onLine) {
-    const pending = (await load())?.pending.length ?? 0;
-    setStatus('offline', pending ? 'Offline · ' + pending + ' saved entries waiting to sync' : 'Offline · saved data available');
+    setStatus(
+      "offline",
+      pending
+        ? "Offline · " + pending + " saved entries waiting to sync"
+        : "Offline · saved data available",
+      pending,
+    );
     return;
   }
   try {
-    let state = await load();
-    while (signedIn && state?.pending.length) {
+    setStatus("syncing", "Syncing with Firebase…", pending);
+    while (signedIn && state?.trusted && state.pending.length) {
       const [head] = state.pending;
-      const snapshot = await cloud('snapshot', head);
-      await db.transaction('rw', db.workspace, async () => {
+      const snapshot = await cloud("snapshot", head);
+      await transact(async () => {
         const latest = await load();
-        if (latest?.pending[0]?.id !== head.id) return;
-        await save({...latest, snapshot, pending:latest.pending.slice(1)});
+        if (latest?.pending[0]?.id === head.id) {
+          const pending = latest.pending.slice(1);
+          const { optimistic, ...stored } = latest;
+          await put(
+            pending.length
+              ? { ...stored, snapshot, pending, optimistic }
+              : { ...stored, snapshot, pending },
+          );
+        }
       });
       state = await load();
     }
-    if (!signedIn) return;
-    const snapshot = await cloud('snapshot');
-    await db.transaction('rw', db.workspace, async () => {
+    if (!signedIn || !state?.trusted) return;
+    const snapshot = await cloud("snapshot");
+    state = await transact(async () => {
       const latest = await load();
-      if (!latest?.pending.length) await save({...latest, snapshot, pending:[]});
+      if (!latest?.trusted || latest.pending.length) return latest;
+      const next = { ...latest, snapshot };
+      await put(next);
+      return next;
     });
-    await loadAll();
-    setStatus('online', 'Cloud connected');
+    refreshDisplay(state);
+    if (signedIn)
+      setStatus(
+        "online",
+        state?.pending.length
+          ? "Changes saved · waiting to sync"
+          : "Firebase connected · available offline",
+        state?.pending.length,
+      );
   } catch (error) {
     if (!signedIn) return;
-    const pending = (await load())?.pending.length ?? 0;
-    setStatus('offline', error.status === 409 ? error.message
-      : error.status === 401 ? 'Sign in again to sync saved entries'
-      : pending ? 'Cloud unavailable · ' + pending + ' saved entries waiting to sync' : 'Cloud unavailable · showing saved data');
+    const count = (await load())?.pending.length ?? 0;
     if (error.status === 401) {
-      form.hidden = false;
-      pinInput.focus();
+      setStatus(
+        "reauthenticate",
+        "Sign in to sync. Saved data is available on this device.",
+        count,
+      );
+    } else if (error.status === 409 || error.status === 400) {
+      setStatus(
+        "conflict",
+        error.message + " Pending entries: " + count,
+        count,
+      );
+    } else {
+      setStatus(
+        "offline",
+        count
+          ? "Cloud unavailable · " + count + " saved entries waiting to sync"
+          : "Cloud unavailable · showing saved data",
+        count,
+      );
     }
   }
 }
-function syncCoconut() {
+
+function requestSync() {
+  refreshRequested = true;
   if (syncing) return syncing;
-  const task = () => sync();
-  syncing = Promise.resolve(navigator.locks ? navigator.locks.request('chicken-coconut-sync', task) : task())
-    .finally(() => { syncing = undefined; });
+  const run = async () => {
+    while (refreshRequested) {
+      refreshRequested = false;
+      await sync();
+    }
+  };
+  const task = navigator.locks
+    ? navigator.locks.request("chicken-coconut-sync", run)
+    : run();
+  syncing = task
+    .catch(() => setStatus("offline", "Could not open device storage."))
+    .finally(() => {
+      syncing = undefined;
+    });
   return syncing;
 }
-const DB = {
-  newId: () => crypto.randomUUID(),
-  async batch(operations) {
-    if (!signedIn) throw new Error('Sign in before saving an entry.');
-    await db.transaction('rw', db.workspace, async () => {
-      const state = await load(), snapshot = workingSnapshot(state);
-      const command = buildCoconutCommand(snapshot, operations, this.newId());
-      applyCoconutCommand(snapshot, command);
-      await save({...state, pending:[...state.pending, command]});
-    });
-    void syncCoconut();
-  },
-};
 
-Object.assign(window, {
-  CoconutMgr, CoconutLedger, S, DB, loadAll, syncCoconut, toast, esc:escapeHtml,
-  safeRecordId: id => validId(id) ? id : '',
-  print80mmDoc: open80mmPrintWindow,
-  localBusinessDate: (date = new Date()) => date.toLocaleDateString('en-CA', {timeZone:'Asia/Colombo'}),
-  Modal: {
-    open: id => el(id)?.classList.add('open'),
-    close: id => el(id)?.classList.remove('open'),
-  },
-});
-async function openWorkspace() {
-  const state = await load();
-  if (!state?.snapshot) throw new Error('Connect to the internet once to load the coconut workspace.');
-  signedIn = true;
-  form.hidden = true;
-  content.hidden = false;
-  signOut.hidden = false;
-  await loadAll();
-  void syncCoconut();
+async function openWorkspace(state) {
+  const snapshot = effectiveSnapshot(state);
+  if (!signedIn) {
+    renderRetail(retailView(snapshot), persistRetail);
+    signedIn = true;
+    workspace.hidden = false;
+  }
+  hideLogin();
+  refreshDisplay(state);
+  void requestSync();
 }
+
 async function logIn(event) {
   event.preventDefault();
-  const button = form.querySelector('button');
-  button.disabled = true;
+  if (loginSubmit.disabled || !form.reportValidity()) return;
+  loginSubmit.disabled = true;
+  loginSubmit.setAttribute("aria-busy", "true");
+  loginSubmit.querySelector("span").textContent = "Opening workspace…";
+  setLoginError("");
   const pin = pinInput.value;
   try {
-    const state = await load();
     let verifiedOnline = false;
     if (navigator.onLine) {
       try {
-        await cloud('pos-login', {pin});
+        await cloud("pos-login", { pin });
         verifiedOnline = true;
       } catch (error) {
         if (error.status && error.status < 500) throw error;
       }
     }
+
     if (verifiedOnline) {
-      const credential = await createLocalCredential('coconut', pin, 16);
-      const snapshot = state?.pending.length ? state.snapshot : await cloud('snapshot');
-      await db.transaction('rw', db.workspace, async () => {
+      const state = await load();
+      const [credential, snapshot] = await Promise.all([
+        createLocalCredential("coconut", pin, 16),
+        state?.pending.length ? state.snapshot : cloud("snapshot"),
+      ]);
+      await transact(async () => {
         const latest = await load();
-        await save({snapshot:latest?.pending.length ? latest.snapshot : snapshot, pending:latest?.pending ?? [],
-          credential, trusted:true, signedOut:false, failures:0});
+        await put({
+          ...latest,
+          snapshot: latest?.pending.length ? latest.snapshot : snapshot,
+          pending: latest?.pending ?? [],
+          credential,
+          trusted: true,
+          signedOut: false,
+          failures: 0,
+          retryAfter: 0,
+        });
       });
       void navigator.storage?.persist?.().catch(() => {});
     } else {
-      if (!state?.credential || !state.snapshot) throw new Error('Connect to the internet before signing in on this device.');
-      if ((state.retryAfter ?? 0) > Date.now()) throw new Error('Too many PIN attempts. Try again in 15 minutes.');
-      if (!await verifyLocalPin(pin, state.credential, 16)) {
-        const failures = (state.failures ?? 0) + 1;
-        await db.transaction('rw', db.workspace, async () => {
-          const latest = await load();
-          await save({...latest, failures:failures >= 8 ? 0 : failures, retryAfter:failures >= 8 ? Date.now() + 900000 : 0});
-        });
-        throw new Error('The Coconut PIN is incorrect.');
-      }
-      await db.transaction('rw', db.workspace, async () => {
+      const state = await load();
+      if (!state?.credential || !state.snapshot)
+        throw new Error(
+          "Connect to the internet before signing in on this device.",
+        );
+      if ((state.retryAfter ?? 0) > Date.now())
+        throw new Error("Too many PIN attempts. Try again in 15 minutes.");
+      const correct = await verifyLocalPin(pin, state.credential, 16);
+      await transact(async () => {
         const latest = await load();
-        await save({...latest, trusted:true, failures:0, retryAfter:0});
+        if (latest?.credential?.hash !== state.credential.hash)
+          throw new Error("Your PIN changed. Sign in again.");
+        if ((latest.retryAfter ?? 0) > Date.now())
+          throw new Error("Too many PIN attempts. Try again in 15 minutes.");
+        const failures = correct ? 0 : (latest.failures ?? 0) + 1;
+        await put({
+          ...latest,
+          trusted: correct || latest.trusted,
+          failures: failures >= 8 ? 0 : failures,
+          retryAfter: failures >= 8 ? Date.now() + 900000 : 0,
+        });
       });
+      if (!correct) throw new Error("The Coconut PIN is incorrect.");
     }
-    await openWorkspace();
+    await openWorkspace(await load());
   } catch (error) {
-    setStatus('offline', error.message);
+    setLoginError(error.message);
   } finally {
-    pinInput.value = '';
-    button.disabled = false;
+    pinInput.value = "";
+    loginSubmit.disabled = false;
+    loginSubmit.removeAttribute("aria-busy");
+    loginSubmit.querySelector("span").textContent = "Open workspace";
+    if (!form.hidden && !loginError.hidden) pinInput.focus();
   }
 }
+
 async function boot() {
   try {
     const state = await load();
-    if (state?.trusted && state.snapshot) return await openWorkspace();
+    if (state?.trusted && state.snapshot) return await openWorkspace(state);
     if (navigator.onLine && !state?.signedOut) {
-      const session = await cloud('pos-session');
+      const session = await cloud("pos-session");
       if (session.authenticated) {
-        const snapshot = state?.pending.length ? state.snapshot : await cloud('snapshot');
-        await save({...state, snapshot, pending:state?.pending ?? [], trusted:true});
-        return await openWorkspace();
+        const snapshot = state?.pending.length
+          ? state.snapshot
+          : await cloud("snapshot");
+        const next = await transact(async () => {
+          const latest = await load();
+          const next = {
+            ...latest,
+            snapshot: latest?.pending.length ? latest.snapshot : snapshot,
+            pending: latest?.pending ?? [],
+            trusted: true,
+          };
+          await put(next);
+          return next;
+        });
+        return await openWorkspace(next);
       }
-      setStatus('online', 'Cloud ready · sign in to continue');
-    } else setStatus('offline', 'Sign in to open the workspace');
+      showLogin("Cloud ready · sign in to continue");
+    } else showLogin("Sign in to open the workspace");
   } catch {
-    setStatus('offline', 'Cloud unavailable · connect to sign in on a new device');
+    showLogin("Cloud unavailable · connect to sign in on a new device.");
   }
-  form.hidden = false;
 }
 
-form.addEventListener('submit', logIn);
-signOut.addEventListener('click', async () => {
-  signedIn = false;
-  await db.transaction('rw', db.workspace, async () => {
-    const state = await load();
-    if (state) await save({...state, trusted:false, signedOut:true});
-  });
-  if (navigator.onLine) await cloud('pos-logout', {}).catch(() => {});
-  location.reload();
+function downloadJSON(filename, data) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+form.addEventListener("submit", logIn);
+pinInput.addEventListener("input", () => {
+  pinInput.value = pinInput.value.replace(/\D/g, "");
+  if (!loginError.hidden) setLoginError("");
 });
-document.querySelector('#coconutTab').addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement) || event.target.type === 'date') return;
-  const buttons = event.target.closest('.admin-section')?.querySelectorAll('button[onclick^="CoconutMgr.save"]');
-  if (buttons?.length === 1) {
-    event.preventDefault();
-    buttons[0].click();
+function updateInstallButton() {
+  install.hidden = isAppInstalled();
+}
+updateInstallButton();
+subscribeToAppInstall(updateInstallButton);
+install.addEventListener("click", async () => {
+  install.disabled = true;
+  try {
+    if ((await requestAppInstall()) !== "instructions") return;
+    el("ccInstallInstructions").textContent = installInstructions();
+    el("ccInstallHelp").showModal();
+  } finally {
+    install.disabled = false;
   }
 });
-window.addEventListener('online', () => void syncCoconut());
-window.addEventListener('offline', () => void syncCoconut());
-window.addEventListener('focus', () => void syncCoconut());
-setInterval(() => { if (document.visibilityState === 'visible') void syncCoconut(); }, 15000);
-if ('serviceWorker' in navigator) registerSW();
+reconnect.addEventListener("click", () =>
+  showLogin("Enter the Coconut PIN to reconnect to Firebase."),
+);
+el("ccCancelLogin").addEventListener("click", hideLogin);
+el("ccRefresh").addEventListener("click", requestSync);
+history.addEventListener("click", async () => {
+  const state = await load();
+  if (signedIn && state?.trusted)
+    downloadJSON(
+      "coconut-previous-ledger.json",
+      previousLedger(effectiveSnapshot(state)),
+    );
+});
+pendingExport.addEventListener("click", async () => {
+  const state = await load();
+  if (signedIn && state?.trusted && state.pending.length)
+    downloadJSON("coconut-pending-entries.json", state.pending);
+});
+
+signOut.addEventListener("click", async () => {
+  signOut.disabled = true;
+  signedIn = false;
+  workspace.hidden = true;
+  try {
+    await transact(async () => {
+      const state = await load();
+      if (state) await put({ ...state, trusted: false, signedOut: true });
+    });
+    channel?.postMessage("signed-out");
+    if (navigator.onLine) await cloud("pos-logout", {}).catch(() => {});
+    location.reload();
+  } catch {
+    showLogin(
+      "Could not sign out of device storage. Close this tab and try again.",
+    );
+  }
+});
+
+if ("BroadcastChannel" in window) {
+  channel = new BroadcastChannel("chicken-coconut-retail");
+  channel.onmessage = async (event) => {
+    if (!signedIn) return;
+    if (event.data === "signed-out") {
+      signedIn = false;
+      workspace.hidden = true;
+      location.reload();
+    } else if (event.data === "saved") {
+      refreshDisplay(await load());
+      void requestSync();
+    }
+  };
+}
+window.addEventListener("online", requestSync);
+window.addEventListener("offline", requestSync);
+window.addEventListener("focus", () => {
+  if (connectionState !== "conflict") void requestSync();
+});
+setInterval(() => {
+  if (
+    document.visibilityState === "visible" &&
+    navigator.onLine &&
+    connectionState !== "conflict"
+  )
+    void requestSync();
+}, 15000);
+if ("serviceWorker" in navigator) registerSW({ immediate: true });
+animateOpening();
 void boot();

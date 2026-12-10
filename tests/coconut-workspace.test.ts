@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {applyCoconutCommand, coconutSnapshot, publicSnapshot} from '../shared/coconut/workspace.mjs';
+import {applyCoconutCommand, buildCoconutCommand, coconutSnapshot, publicSnapshot} from '../shared/coconut/workspace.mjs';
 import {createCoconutHandler} from '../server/coconut.js';
 import {createMonitorHandler} from '../server/monitor/handler.js';
 import {MemoryMonitorStore} from '../server/monitor/store.js';
@@ -34,6 +34,41 @@ test('offline Coconut purchases replay once and concurrent overselling is refuse
   const accepted = applyCoconutCommand(first.snapshot,sell('sale-device-one'));
   assert.throws(()=>applyCoconutCommand(accepted.snapshot,sell('sale-device-two')), /Available .* changed/);
   assert.throws(()=>applyCoconutCommand(accepted.snapshot,{id:'wrong-collection',updates:{'items/item':{name:'Shop stock'}},expected:{'items/item':null}}), /Invalid coconut record/);
+});
+
+test('Coconut retail records sync independently of the previous coconut ledger', () => {
+  const oldPurchase = {date:'2026-11-19', largeCount:12, smallCount:0, total:1200};
+  const original = coconutSnapshot({coconut_purchases:{previous:oldPurchase}}, {});
+  const productPath = 'retail/p/p0';
+  const stocked = buildCoconutCommand(original, [{path:productPath, type:'patch', data:{stock:1, cost:100}}], 'retail-stock');
+  const stock = applyCoconutCommand(original, stocked).snapshot;
+  const sale = (id:string) => buildCoconutCommand(stock, [
+    {path:productPath, type:'patch', data:{stock:0}},
+    {path:'retail/meta/no', type:'set', data:1},
+    {path:'retail/s/'+id, type:'set', data:{id, no:1, ts:Date.now(), items:[{pid:'p0', n:'Coconut – Large', u:'pcs', q:1, pr:150, cost:100}], disc:0, pay:'Cash', cid:'', mode:'Retail'}},
+  ], id);
+  const first = sale('retail-sale-first');
+  const sold = applyCoconutCommand(stock, first).snapshot;
+  assert.equal(applyCoconutCommand(sold, first).replayed, true);
+  assert.throws(() => applyCoconutCommand(sold, sale('retail-sale-other')), /record changed/);
+  assert.deepEqual(sold.coconut_purchases, {previous:oldPurchase});
+  assert.throws(() => applyCoconutCommand(stock, buildCoconutCommand(stock, [
+    {path:productPath, type:'patch', data:{stock:-1}},
+  ], 'negative-retail-stock')), /Invalid coconut retail record/);
+});
+
+test('parallel Coconut retail withdrawals cannot spend the same drawer cash', () => {
+  const empty = coconutSnapshot({}, {});
+  const now = Date.now();
+  const deposit = buildCoconutCommand(empty, [
+    {path:'retail/dr/deposit', type:'set', data:{id:'deposit', ts:now, t:'in', amt:100, eff:'cash', r:'Float'}},
+  ], 'retail-deposit');
+  const funded = applyCoconutCommand(empty, deposit).snapshot;
+  const withdrawal = (id:string) => buildCoconutCommand(funded, [
+    {path:'retail/dr/'+id, type:'set', data:{id, ts:now, t:'out', amt:70, eff:'cash', r:'Transfer'}},
+  ], id);
+  const first = applyCoconutCommand(funded, withdrawal('retail-withdrawal-one')).snapshot;
+  assert.throws(() => applyCoconutCommand(first, withdrawal('retail-withdrawal-two')), /Available drawer cash changed/);
 });
 
 test('shop and Coconut sessions do not grant access to the other workspace', async () => {

@@ -6,3 +6,4 @@ export function coconutSnapshot(source: CoconutSnapshot, settings: Record<string
 export function publicSnapshot(snapshot: CoconutSnapshot): CoconutSnapshot;
 export function validateCommand(command: unknown): asserts command is CoconutCommand;
 export function applyCoconutCommand(snapshot: CoconutSnapshot, command: CoconutCommand): {snapshot: CoconutSnapshot; replayed: boolean};
+export function buildCoconutCommand(snapshot: CoconutSnapshot, operations: {path:string; type:'set'|'patch'|'del'; data?:unknown}[], id:string): CoconutCommand;

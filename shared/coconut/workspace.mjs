@@ -1,4 +1,5 @@
 import {applyCloudCommit, readPath, writePath, CommitConflict} from './cloud-commit.mjs';
+import {retailDrawer, retailPath, retailValue, retailView, withRetailDefaults} from './retail.mjs';
 
 export const ledgerCollections = [
   'coconut_purchases', 'coconut_husking', 'coconut_gradings', 'coconut_copra',
@@ -24,12 +25,13 @@ export function coconutSnapshot(source, settings) {
 
 export function publicSnapshot(snapshot) {
   const {_pos_commits, ...records} = snapshot;
-  return records;
+  return withRetailDefaults(records);
 }
 
 function validPath(path) {
   const parts = typeof path === 'string' ? path.split('/') : [];
   return parts.length === 2 && ledgerCollections.includes(parts[0]) && validId(parts[1])
+    || retailPath(parts, validId)
     || /^settings\/main\/coconutOpeningFloats\/\d{4}-\d{2}-\d{2}$/.test(path);
 }
 function safeValue(value, depth = 0) {
@@ -51,6 +53,13 @@ export function validateCommand(command) {
   }
   for (const path of paths) {
     const value = command.updates[path];
+    const parts = path.split('/');
+    if (retailPath(parts, validId)) {
+      const before = command.expected[path];
+      if (!Object.hasOwn(command.expected, path) || !retailValue(parts, value)
+          || (before !== null && !retailValue(parts, before))) throw new Error('Invalid coconut retail record.');
+      continue;
+    }
     if (!validPath(path) || !Object.hasOwn(command.expected, path) || !safeValue(command.expected[path]) || !safeValue(value)) {
       throw new Error('Invalid coconut record path or value.');
     }
@@ -70,15 +79,22 @@ function equal(left, right) {
 
 export function applyCoconutCommand(snapshot, command) {
   validateCommand(command);
+  if (Object.keys(command.updates).some(path => path.startsWith('retail/'))) snapshot = withRetailDefaults(snapshot);
   if (!Object.hasOwn(snapshot._pos_commits ?? {}, command.id)) {
     for (const [path, before] of Object.entries(command.expected)) {
       if (!equal(readPath(snapshot, path), before)) throw new CommitConflict('A coconut record changed on another device. The pending entry is still saved here.');
+    }
+    const cashOut = Object.entries(command.updates).reduce((total, [path, value]) =>
+      path.startsWith('retail/dr/') && !command.expected[path] && value?.t === 'out' ? total + value.amt : total, 0);
+    if (cashOut > 0 && cashOut > retailDrawer(retailView(snapshot)).bal + 1e-7) {
+      throw new CommitConflict('Available drawer cash changed. The pending withdrawal is still saved here.');
     }
   }
   return applyCloudCommit(snapshot, {id: command.id, updates: command.updates});
 }
 
 export function buildCoconutCommand(snapshot, operations, id) {
+  if (operations.some(operation => operation.path.startsWith('retail/'))) snapshot = withRetailDefaults(snapshot);
   const draft = structuredClone(snapshot), updates = {}, expected = {};
   for (const operation of operations) {
     const {path, type, data} = operation;

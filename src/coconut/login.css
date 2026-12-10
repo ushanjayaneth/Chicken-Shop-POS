@@ -1,0 +1,330 @@
+.workspace-gate {
+  --gate-ink: #eaf7ef;
+  --gate-muted: #abc5b8;
+  --gate-mint: #94edc5;
+  --gate-border: #a2e1c333;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse at 96% 10%, #15534383, transparent 62%), #081d17;
+  color: var(--gate-ink);
+}
+.workspace-gate.reconnect {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+}
+.login-icons {
+  position: absolute;
+}
+.workspace-gate svg:not(.login-icons) {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gate-brand {
+  position: absolute;
+  top: 50px;
+  left: min(5vw, 60px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gate-brand img {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--gate-border);
+  border-radius: 13px;
+}
+.gate-brand strong,
+.gate-brand small {
+  display: block;
+}
+.gate-brand strong {
+  font-size: 17px;
+  line-height: 1.35;
+}
+.gate-brand small {
+  color: var(--gate-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+.gate-art {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  padding: 114px min(5vw, 60px) 50px;
+  border-right: 1px solid var(--gate-border);
+  background:
+    radial-gradient(ellipse at 18% 74%, #26966b70, transparent 57%), #0b2b20;
+}
+.gate-copy {
+  position: relative;
+  z-index: 1;
+  margin: auto 0;
+  padding: 50px 0;
+}
+.gate-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 750;
+  color: var(--gate-muted);
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+.gate-eyebrow i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gate-mint);
+  box-shadow: 0 0 10px #87edbd80;
+}
+.gate-copy h1 {
+  font-size: clamp(40px, 4.6vw, 72px);
+  line-height: 1.07;
+  letter-spacing: -0.045em;
+  font-weight: 650;
+  margin: 20px 0 24px;
+}
+.gate-copy em {
+  color: var(--gate-mint);
+  font-style: normal;
+}
+.gate-copy p {
+  max-width: 360px;
+  color: var(--gate-muted);
+  font-size: 13px;
+  line-height: 1.9;
+}
+.gate-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  margin-top: 38px;
+}
+.gate-badges span,
+.gate-art-footer,
+.gate-privacy {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--gate-muted);
+  font-size: 11px;
+  margin-bottom: 0;
+}
+.gate-orb,
+.gate-orb::before,
+.gate-orb::after {
+  position: absolute;
+  border: 1px solid var(--gate-border);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.gate-orb {
+  width: 420px;
+  height: 420px;
+  right: -210px;
+  bottom: -130px;
+  opacity: 0.65;
+}
+.gate-orb::before,
+.gate-orb::after {
+  content: "";
+  inset: 35px;
+}
+.gate-orb::after {
+  inset: 70px;
+}
+.gate-panel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 50px 30px 75px;
+}
+.gate-box {
+  width: min(100%, 340px);
+}
+.gate-links {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.gate-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--gate-border);
+  border-radius: 9px;
+  background: #cefbe909;
+  color: var(--gate-ink);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.18s,
+    transform 0.14s;
+}
+.gate-action:hover {
+  background: #cefbe920;
+}
+.gate-action:active {
+  transform: scale(0.96);
+}
+.gate-lock {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 27px;
+  border: 1px solid var(--gate-border);
+  border-radius: 14px;
+  background: #82e8b71a;
+  color: var(--gate-mint);
+}
+.gate-lock svg:not(.login-icons) {
+  width: 23px;
+  height: 23px;
+}
+.gate-box h2 {
+  margin: 9px 0 0;
+  font-size: 28px;
+  letter-spacing: -0.035em;
+}
+.gate-note {
+  margin: 11px 0 24px;
+  color: var(--gate-muted);
+  font-size: 12px;
+}
+.gate-box label {
+  color: var(--gate-muted);
+}
+#ccPin {
+  height: 58px;
+  margin: 4px 0 15px;
+  padding-inline: 12px 0;
+  background: #102e24;
+  border-color: var(--gate-border);
+  color: var(--gate-ink);
+  text-align: center;
+  font-size: 25px;
+  letter-spacing: clamp(2px, 1vw, 9px);
+}
+#ccPin::placeholder {
+  opacity: 1;
+  color: #a6c4b69e;
+}
+#ccPin:focus {
+  border-color: var(--gate-mint);
+  box-shadow: 0 0 0 4px #6fdfae24;
+}
+#ccPin[aria-invalid="true"] {
+  border-color: #ffc0a8;
+}
+button.gate-submit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 45px;
+  margin-top: 5px;
+  color: #09251a;
+  background: linear-gradient(110deg, #6cdbac, #a2eab8);
+}
+.gate-submit:disabled,
+.gate-action:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.gate-submit[aria-busy="true"] svg {
+  display: none;
+}
+.gate-submit[aria-busy="true"]::after {
+  content: "";
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: coconut-gate-spin 0.65s linear infinite;
+}
+@keyframes coconut-gate-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+.gate-cancel {
+  width: 100%;
+  margin-top: 10px;
+}
+.gate-error {
+  padding: 8px 10px;
+  border: 1px solid #ffae883e;
+  border-radius: 8px;
+  background: #b8442526;
+  color: #ffd0bf;
+  font-size: 12px;
+}
+#ccGateStatus {
+  min-height: 1.5em;
+  margin: 12px 0 0;
+  color: var(--gate-muted);
+  font-size: 11px;
+}
+.gate-privacy {
+  position: absolute;
+  bottom: 28px;
+  justify-content: center;
+  text-align: center;
+}
+.gate-install {
+  width: min(400px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--ln);
+  border-radius: 16px;
+  background: var(--cd);
+  color: var(--ink);
+}
+.gate-install::backdrop {
+  background: #081a14b8;
+}
+@media (max-width: 760px) {
+  .workspace-gate {
+    display: block;
+  }
+  .gate-brand {
+    top: 28px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 90%;
+  }
+  .gate-art {
+    display: none;
+  }
+  .gate-panel {
+    min-height: 100dvh;
+    padding: 106px 24px 68px;
+  }
+}

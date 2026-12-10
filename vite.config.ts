@@ -21,7 +21,9 @@ export default defineConfig({
     workbox: {
       clientsClaim:true,
       // Keep the shell, feature chunks and bundled product photos available on a cold start.
-      globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg'], maximumFileSizeToCacheInBytes: 4_000_000,
+      globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}',
+        'assets/plus-jakarta-sans-latin-*.woff2', 'assets/noto-sans-sinhala-sinhala-600-normal-*.woff2'],
+      maximumFileSizeToCacheInBytes: 4_000_000,
       navigateFallbackDenylist:[/^\/api\//,/^\/coconut\.html$/], cleanupOutdatedCaches:true,
       runtimeCaching:[{
         urlPattern:({request,url})=>request.destination==='font' && url.origin===self.location.origin,

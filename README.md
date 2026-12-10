@@ -8,13 +8,13 @@ Open the Shop POS and enter the Shop PIN. Use **Coconut workspace** to switch to
 
 The Shop POS includes weighed sales in grams or kilograms, value-to-weight entry, retail and wholesale rates, receipts, inventory, purchases, customer loans and repayments, and staff records.
 
-The Coconut workspace includes estate purchases by size, husking and wages, sorting into grades, measured copra and oil batches, sales, expenses and day end. Entries saved while offline sync after reconnecting. A stock conflict keeps the local entry pending and shows the reason.
+The Coconut Retail Workspace includes sales and returns, held bills, product photos, stock and wastage, purchases and supplier payments, customer loans and repayments, cash drawer, accounting, attendance, husking wages and payroll. Changes are saved to this device and sync to Firebase after reconnecting. A conflict keeps the entries pending and shows the reason. Use **Export pending entries** to save a copy for review.
 
 ## Previous records
 
 The first shared Shop POS opens with the previous product catalog, opening stock and outstanding customer loan balances. Previous bills and loan payment history can be downloaded using **Previous shop records**. They stay in the original Firebase collections.
 
-Coconut opens with the previous coconut ledger. Its first new transaction initializes the separate Coconut cloud workspace. The original Firebase collections remain available for audit. Finish syncing sales and coconut entries on old devices before beginning the handover.
+Coconut retail starts with the product catalogue from the supplied design. Use **Export previous ledger** to download the earlier coconut operations records, including stock movements and opening floats. Retail and previous records use separate records within the same authenticated Firebase workspace.
 
 ## Run locally
 
