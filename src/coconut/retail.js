@@ -155,6 +155,15 @@ function theme() {
   try {
     localStorage.setItem("pol-theme", r.dataset.theme);
   } catch (e) {}
+  renderThemeButton();
+}
+
+function renderThemeButton() {
+  const button = $("#ccThemeSetting");
+  if (!button) return;
+  const selected = document.documentElement.dataset.theme;
+  const dark = selected ? selected === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  button.setAttribute("aria-pressed", String(dark));
 }
 function toast(t, bad, quiet) {
   const m = $("#msg"),
@@ -237,6 +246,7 @@ const NI = {
   dr: "💰",
   ac: "📒",
   hr: "🧑‍🌾",
+  settings: "⚙️",
 };
 const NAV = [
   ["ov", "Overview"],
@@ -250,6 +260,7 @@ const NAV = [
   ["dr", "Cash drawer"],
   ["ac", "Accounting"],
   ["hr", "Staff & payroll"],
+  ["settings", "Settings"],
 ];
 let ovM = 0,
   tab = "pos",
@@ -301,6 +312,7 @@ function draw() {
     timeZone: "Asia/Colombo",
   });
   renderSoundButton();
+  renderThemeButton();
   const hm = !!(ed || W || SO);
   if (hm && !hadM) {
     const o = $(".ov");
@@ -2050,6 +2062,7 @@ function renderSoundButton() {
   const button = $("#sb");
   button.textContent = AU.on ? "🔊" : "🔇";
   button.setAttribute("aria-pressed", String(AU.on));
+  $("#ccSoundSetting")?.setAttribute("aria-pressed", String(AU.on));
 }
 document.addEventListener(
   "pointerdown",
@@ -2163,6 +2176,17 @@ function burst() {
     else cv.remove();
   })(t0);
 }
+function vSettings() {
+  return `<div class="card">
+      <h3>Display and sound</h3>
+      <div class="seg">
+        <button class="g" type="button" id="ccThemeSetting" ${action("click", theme)}>Dark theme</button>
+        <button class="g" type="button" id="ccSoundSetting" ${action("click", toggleSnd)}>Button sounds</button>
+      </div>
+      <div class="settings-credit"><img src="/images/coconut/forma-mark.png" alt="FORMA Software" width="44" height="50"></div>
+    </div>`;
+}
+
 const VW = {
   ov: vOv,
   pos: vPos,
@@ -2175,6 +2199,7 @@ const VW = {
   dr: vDr,
   ac: vAc,
   hr: vHr,
+  settings: vSettings,
 };
 export async function animateOpening() {
   const loader = $("#ld");

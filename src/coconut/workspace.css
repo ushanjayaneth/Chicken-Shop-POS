@@ -1678,3 +1678,13 @@ td button {
   height: 100%;
   object-fit: cover;
 }
+.settings-credit {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.settings-credit img { border-radius: 9px; }
+#v .seg button[aria-pressed="true"] {
+  border-color: var(--ac);
+  background: color-mix(in srgb, var(--ac) 12%, var(--cd));
+}

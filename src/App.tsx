@@ -932,6 +932,7 @@ function WorkspaceApp() {
               </span>
               <span>
                 {chickenShop.name} <i style={{ opacity: 0.4 }}>·</i> v0.1.0
+                {page === 'settings' && <img className="settings-forma-mark" src="/images/coconut/forma-mark.png" alt="FORMA Software" width="36" height="41" />}
               </span>
             </div>
           </div>

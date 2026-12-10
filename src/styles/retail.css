@@ -364,4 +364,5 @@ input:focus, textarea:focus, select:focus {
 }
 
 .workspace-switch { text-decoration: none; }
+.settings-forma-mark { display: block; flex: none; margin-left: 5px; border-radius: 7px; }
 .login-links { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
