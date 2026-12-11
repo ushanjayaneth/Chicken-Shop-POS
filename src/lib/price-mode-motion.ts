@@ -40,9 +40,8 @@ export function usePriceModeMotion(mode: 'retail' | 'wholesale') {
     const offset = from.left - to.left;
     const animation = pill.animate([
       {transform: 'translateX(' + offset + 'px) scaleX(' + from.width / to.width + ')'},
-      {transform: 'translateX(' + offset * .36 + 'px) scale(1.14,.91)', offset: .57},
-      {transform: 'translateX(0) scale(1)', offset: 1},
-    ], {duration: 310, easing: 'cubic-bezier(.23,.66,.37,1)'});
+      {transform: 'translateX(0) scale(1)'},
+    ], {duration: 380, easing: 'cubic-bezier(.34,1.3,.44,1)'});
     running.current = animation;
     animation.onfinish = () => {
       if (running.current !== animation) return;

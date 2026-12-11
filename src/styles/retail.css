@@ -340,7 +340,7 @@ input:focus, textarea:focus, select:focus {
 .login-copy p, .login-copy .eyebrow, .login-box > p, .login-bottom { color: var(--muted); }
 .login-lock { border-color: var(--line); background: #347aff17; }
 
-@media (min-width: 1201px) {
+@media (min-width: 1500px) {
   .breadcrumb.pos-breadcrumb {
     position: absolute;
     left: 50%;

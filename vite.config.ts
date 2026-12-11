@@ -47,9 +47,8 @@ export default defineConfig({
     workbox: {
       clientsClaim:true,
       ignoreURLParametersMatching:[/^utm_/, /^fbclid$/, /^demo$/],
-      // Keep the shell, feature chunks and bundled product photos available on a cold start.
-      globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}',
-        'assets/plus-jakarta-sans-latin-*.woff2', 'assets/noto-sans-sinhala-sinhala-600-normal-*.woff2'],
+      // Fonts cache on demand so an unavailable font cannot prevent offline installation.
+      globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}'],
       maximumFileSizeToCacheInBytes: 4_000_000,
       navigateFallbackDenylist:[/^\/api\//,/^\/(?:coconut|demo)\.html(?:[?#]|$)/], cleanupOutdatedCaches:true,
       runtimeCaching:[{

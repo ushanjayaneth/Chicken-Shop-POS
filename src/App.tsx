@@ -1,5 +1,7 @@
 import {chickenShop} from '../shared/chicken-shop';
-import {playNavigationTap, useNavigationFeedback} from "./lib/navigation-feedback";
+import {useNavigationFeedback} from "./lib/navigation-feedback";
+import {installUiSounds, play} from "./lib/sound";
+import {SoundToggle} from "./components/SoundToggle";
 import {PageLoading, PageReveal} from "./components/PageFeedback";
 import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -148,6 +150,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
       const result = await api<{ user: User }>("/login", { pin: value });
       onLogin?.(result.user);
     } catch (err) {
+      play("error");
       setError((err as Error).message);
     } finally {
       setBusy(false);
@@ -268,7 +271,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
 }
 
 function OpeningStatus({label}: {label: string}) {
-  return <div className="loading-state" role="status">{label}</div>;
+  return <div className="loading-state" role="status"><span className="loading-dots" aria-hidden="true"><i/><i/><i/></span>{label}</div>;
 }
 
 function WorkspaceApp() {
@@ -357,6 +360,7 @@ function WorkspaceApp() {
   const notify = useCallback(
     (message: string, type: "success" | "error" = "success") => {
       const id = Date.now() + Math.random();
+      play(type === "error" ? "error" : "success");
       setToasts((v) => [...v.slice(-3), { id, message, type }]);
       setTimeout(() => setToasts((v) => v.filter((t) => t.id !== id)), 5500);
     },
@@ -753,10 +757,7 @@ function WorkspaceApp() {
                       key={item.id}
                       title={item.label}
                       className={`nav-item ${page === item.id ? "active" : ""}`}
-                      onClick={() => {
-                        if (page !== item.id) playNavigationTap();
-                        navigate(item.id as Page);
-                      }}
+                      onClick={() => navigate(item.id as Page)}
                       aria-current={page === item.id ? "page" : undefined}
                     >
                       <item.icon size={17} strokeWidth={1.6} />
@@ -772,6 +773,7 @@ function WorkspaceApp() {
             ))}
           </nav>
           <div className="sidebar-footer">
+            <SoundToggle/>
             {!demoMode&&<InstallAppButton className="nav-item" />}
             <a className="nav-item workspace-switch" href={demoMode?coconutDemoUrl:'/coconut.html'} title="Coconut workspace"><Leaf size={17}/><span>{demoMode?'Coconut demo':'Coconut workspace'}</span></a>
             {sharedCloudSource()&&user.role==='owner'&&!adminLocked&&<button type="button" className="nav-item workspace-switch" title="Download previous shop records" onClick={async()=>{
@@ -1134,6 +1136,7 @@ function AutomaticCloudEntry(){
   return configured?<CloudPOSEntry/>:<NavigationProvider><WorkspaceApp/></NavigationProvider>;
 }
 export default function App(){
+  useEffect(installUiSounds,[]);
   const source=useSyncExternalStore(subscribeSharedCloudSource,sharedCloudSource,()=>null);
   const params=new URLSearchParams(location.search);
   useEffect(()=>{if(!demoMode&&params.has('local'))uiStorage.removeItem('retail-cloud-preferred-source');},[]);

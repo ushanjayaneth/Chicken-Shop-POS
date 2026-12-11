@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { X, LoaderCircle, Inbox } from "lucide-react";
 import {createPortal} from 'react-dom';
 import {useBackLayer} from '../lib/navigation';
+import {play} from '../lib/sound';
 
 const touchDialog = () => window.matchMedia('(pointer: coarse)').matches;
 
@@ -71,6 +72,19 @@ export function Modal({
   useBackLayer(true,onClose,`dialog-${title}`);
   useDialogViewport(ref);
   useBodyScrollLock();
+  useEffect(() => {
+    let mounted = true;
+    let opened = false;
+    queueMicrotask(() => {
+      if (!mounted) return;
+      opened = true;
+      play('open');
+    });
+    return () => {
+      mounted = false;
+      if (opened) play('close');
+    };
+  }, []);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const handler = (e: KeyboardEvent) => {

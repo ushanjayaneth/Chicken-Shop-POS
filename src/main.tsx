@@ -8,6 +8,7 @@ import './styles/pos.css';
 import './styles/management.css';
 import './styles/responsive.css';
 import './styles/retail.css';
+import './styles/polish.css';
 
 // The retired live source can still exist in offline storage and old bookmarks.
 // Keep that storage intact, but route the normal entry through the new PIN flow.

@@ -1,3 +1,5 @@
+import {play, soundEnabled, soundReady} from './lib/sound';
+
 const readyScreen = '#root .login-page, #root .app, #root .boot-error, #ccLogin:not([hidden]), #ccWorkspace:not([hidden])';
 
 function waitForWorkspace() {
@@ -16,19 +18,37 @@ function waitForWorkspace() {
   });
 }
 
+async function playOpeningSound(loader: HTMLElement) {
+  const hint = loader.querySelector<HTMLButtonElement>('#ldh');
+  const audioAvailable = window.AudioContext || (window as Window & {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
+  if (!hint || !audioAvailable || !soundEnabled()) return;
+  const ready = navigator.userActivation?.hasBeenActive && await soundReady();
+  if (loader.classList.contains('out') || !soundEnabled()) return;
+  if (ready) {
+    play('intro');
+    return;
+  }
+  hint.hidden = false;
+  const activate = () => {
+    if (hint.hidden) return;
+    hint.hidden = true;
+    play('intro');
+  };
+  loader.addEventListener('click', activate, {once: true});
+}
+
 async function showFormaOpening() {
   const loader = document.getElementById('ld');
-  const logo = loader?.querySelector<HTMLImageElement>('.forma-base');
-  if (!loader || !logo) return;
+  if (!loader) return;
   const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ready = waitForWorkspace();
-  await Promise.race([logo.decode().catch(() => {}), delay(240)]);
   loader.classList.add('opening');
-  await Promise.all([ready, delay(reduced ? 160 : 1780)]);
+  void playOpeningSound(loader);
+  await Promise.all([ready, delay(reduced ? 160 : 1850)]);
   document.dispatchEvent(new Event('forma-opening-done'));
   loader.classList.add('out');
-  await delay(reduced ? 0 : 420);
+  await delay(reduced ? 0 : 480);
   loader.remove();
 }
 

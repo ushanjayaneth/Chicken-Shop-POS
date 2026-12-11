@@ -6,6 +6,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {createApp} from '../server/app';
 import {MemoryMonitorStore} from '../server/monitor/store';
+import {chickenShopSource, chickenShopTenant} from '../shared/chicken-live-generation';
 
 test.use({serviceWorkers: 'allow'});
 
@@ -49,7 +50,7 @@ test('a prepared cloud POS reopens from the installed start address and accepts 
   const pin = '58291634';
   const monitor = new MemoryMonitorStore();
   const app = await createApp({databasePath: ':memory:', seed: true, monitor: {
-    store: monitor, env: {CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: randomBytes(48).toString('hex')},
+    store: monitor, env: {CLOUD_TENANT_ID: chickenShopTenant, CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: randomBytes(48).toString('hex')},
   }});
   const temp = resolve(tmpdir());
   const prefix = 'ch-pos-';
@@ -99,7 +100,7 @@ test('a prepared cloud POS reopens from the installed start address and accepts 
     await expect(field).toBeVisible();
 
     // An explicit shared address exercises offline sign-in without a second navigation.
-    await page.goto(origin + '/?shared=main-store');
+    await page.goto(origin + '/?shared=' + chickenShopSource);
     let navigations = 0;
     page.on('request', request => { if (request.isNavigationRequest()) navigations++; });
     await field.fill('12345678');

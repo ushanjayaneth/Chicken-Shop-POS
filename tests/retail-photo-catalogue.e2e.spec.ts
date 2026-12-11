@@ -22,7 +22,8 @@ test('product photo finder recognizes Sunlight, keeps the product draft and save
       {name: 'Sun in the sky', image: remoteImage, credit: {catalog: 'products', barcode: '1234567890123'}},
     ]}});
   });
-  await page.route(remoteImage, route => route.fulfill({
+  // Once the worker controls the page, the image fetch can originate in the worker.
+  await context.route(remoteImage, route => route.fulfill({
     status: 200, headers: {'Access-Control-Allow-Origin': '*'}, contentType: 'image/jpeg', body: raster,
   }));
   await page.goto('/?local=1');

@@ -1193,7 +1193,7 @@ td button {
   .pg > .card,
   .pg > .pos,
   .pg > .grid {
-    animation: coconut-section-in 330ms cubic-bezier(0.2, 0.72, 0.25, 1)
+    animation: coconut-section-in 480ms cubic-bezier(0.22, 1, 0.36, 1)
       backwards;
   }
   .pg > .card:nth-child(n + 2),
@@ -1223,8 +1223,8 @@ td button {
 }
 @keyframes coconut-section-in {
   from {
-    opacity: 0.48;
-    transform: translateY(13px);
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
   }
   to {
     opacity: 1;

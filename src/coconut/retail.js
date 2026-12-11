@@ -1,3 +1,4 @@
+import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
   retailSaleTotals as sT,
@@ -177,7 +178,7 @@ function toast(t, bad, quiet) {
   m.style.animation = "none";
   void m.offsetWidth;
   m.style.animation = "";
-  if (!quiet) (k == "ok" ? snd.soft : k == "bad" ? snd.warn : snd.err)();
+  if (!quiet) play(k === "ok" ? "success" : k === "bad" ? "warn" : "error");
   clearTimeout(toast.h);
   toast.h = setTimeout(() => {
     m.style.display = "none";
@@ -314,8 +315,8 @@ function draw() {
   if (hm && !hadM) {
     const o = $(".ov");
     if (o) o.classList.add("in");
-    snd.open();
-  } else if (!hm && hadM) snd.close();
+    play("open");
+  } else if (!hm && hadM) play("close");
   hadM = hm;
   if (_t && lastTab !== null) {
     const active = $(".nv .on");
@@ -334,7 +335,7 @@ function draw() {
       ).onfinish = () => marker.remove();
     }
     pgAnim();
-    snd.nav();
+    play("nav");
   }
   if (tab == "ov" && lastTab !== null && (_t || _r)) cu();
   lastTab = tab;
@@ -575,7 +576,7 @@ function addSale() {
   l ? (l.q = q(l.q + n)) : cart.push({ pid: SO, q: n, pr });
   NL = l ? cart.indexOf(l) : cart.length - 1;
   SO = null;
-  snd.add();
+  play("add");
   draw();
 }
 function cartH() {
@@ -746,9 +747,9 @@ async function charge(printReceipt = false) {
   disc = 0;
   cust = "";
   draw();
-  if (t.p < 0) snd.warn();
+  if (t.p < 0) play("warn");
   else {
-    snd.cha();
+    play("cash");
     burst();
   }
   toast(
@@ -760,7 +761,7 @@ async function charge(printReceipt = false) {
 }
 
 function openReceipt(sale, printReceipt = false) {
-  showCoconutReceipt(sale, CU(sale.cid)?.n, printReceipt, snd.print);
+  showCoconutReceipt(sale, CU(sale.cid)?.n, printReceipt, () => play("print"));
 }
 /* Sales */
 function vSl() {
@@ -1936,150 +1937,24 @@ document.addEventListener("pointerdown", (e) => {
     draw();
   }
 });
-const AU = {
-  c: null,
-  on: (() => {
-    try {
-      return localStorage.getItem(demoStorageKey("pol-snd")) !== "0";
-    } catch (e) {
-      return true;
-    }
-  })(),
-};
-function ac() {
-  try {
-    if (!AU.on) return null;
-    if (!AU.c) AU.c = new (window.AudioContext || window.webkitAudioContext)();
-    if (AU.c.state == "suspended") void AU.c.resume().catch(() => {});
-  } catch (e) {}
-  return AU.c;
-}
-function tone(f, t0, d, o) {
-  o = o || {};
-  const c = ac();
-  if (!c || !AU.on) return;
-  const s = c.createOscillator(),
-    g = c.createGain(),
-    t = c.currentTime + t0;
-  s.type = o.type || "sine";
-  s.frequency.setValueAtTime(f, t);
-  if (o.f2) s.frequency.exponentialRampToValueAtTime(o.f2, t + d);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(o.v || 0.1, t + (o.a || 0.006));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-  s.connect(g);
-  g.connect(c.destination);
-  s.start(t);
-  s.stop(t + d + 0.03);
-}
-function swoosh(t0, d, a, b, v) {
-  const c = ac();
-  if (!c || !AU.on) return;
-  const n = (c.sampleRate * d) | 0,
-    buf = c.createBuffer(1, n, c.sampleRate),
-    da = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) da[i] = Math.random() * 2 - 1;
-  const s = c.createBufferSource(),
-    fl = c.createBiquadFilter(),
-    g = c.createGain(),
-    t = c.currentTime + t0;
-  s.buffer = buf;
-  fl.type = "bandpass";
-  fl.Q.value = 1.4;
-  fl.frequency.setValueAtTime(a, t);
-  fl.frequency.exponentialRampToValueAtTime(b, t + d);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(v, t + d * 0.35);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-  s.connect(fl);
-  fl.connect(g);
-  g.connect(c.destination);
-  s.start(t);
-}
-const snd = {
-  tap: () => tone(540, 0, 0.05, { v: 0.04, f2: 390 }),
-  print: () => {
-    swoosh(0, 0.18, 1200, 320, 0.034);
-    tone(784, 0.12, 0.15, { v: 0.07, type: "triangle" });
-    tone(1174, 0.19, 0.21, { v: 0.06, type: "triangle" });
-  },
-  nav: () => {
-    tone(660, 0, 0.07, { v: 0.06, type: "triangle" });
-    tone(990, 0.05, 0.1, { v: 0.05, type: "triangle" });
-  },
-  add: () => {
-    tone(523, 0, 0.12, { v: 0.11, type: "triangle" });
-    tone(784, 0.07, 0.2, { v: 0.11, type: "triangle" });
-    tone(1568, 0.12, 0.18, { v: 0.03 });
-  },
-  open: () => {
-    swoosh(0, 0.24, 350, 2600, 0.06);
-    tone(440, 0, 0.14, { v: 0.04, type: "triangle", f2: 660 });
-  },
-  close: () => {
-    swoosh(0, 0.2, 2200, 300, 0.045);
-  },
-  soft: () => {
-    tone(659, 0, 0.14, { v: 0.09, type: "triangle" });
-    tone(880, 0.09, 0.24, { v: 0.08, type: "triangle" });
-  },
-  cha: () => {
-    tone(1047, 0, 0.07, { v: 0.06, type: "square" });
-    [523, 659, 784, 1047].forEach((f, i) =>
-      tone(f, 0.06 + i * 0.08, 0.42, { v: 0.1, type: "triangle" }),
-    );
-    tone(1319, 0.4, 0.55, { v: 0.1, type: "sine" });
-    tone(2093, 0.42, 0.6, { v: 0.04 });
-  },
-  err: () => {
-    tone(190, 0, 0.13, { v: 0.07, type: "sawtooth", f2: 150 });
-    tone(150, 0.15, 0.2, { v: 0.07, type: "sawtooth", f2: 110 });
-  },
-  warn: () => {
-    [392, 330, 262].forEach((f, i) =>
-      tone(f, i * 0.13, 0.3, { v: 0.1, type: "triangle" }),
-    );
-  },
-  start: () => {
-    [392, 523, 659, 784, 1047].forEach((f, i) =>
-      tone(f, i * 0.1, 0.7, { v: 0.07, type: "triangle" }),
-    );
-    tone(196, 0, 1.1, { v: 0.05 });
-  },
-};
 function toggleSnd() {
-  AU.on = !AU.on;
-  try {
-    localStorage.setItem(demoStorageKey("pol-snd"), AU.on ? "1" : "0");
-  } catch (e) {}
-  renderSoundButton();
-  if (AU.on) snd.soft();
+  setSoundEnabled(!soundEnabled());
 }
 function renderSoundButton() {
   const button = $("#sb");
-  button.textContent = AU.on ? "🔊" : "🔇";
-  button.setAttribute("aria-pressed", String(AU.on));
-  $("#ccSoundSetting")?.setAttribute("aria-pressed", String(AU.on));
+  const enabled = soundEnabled();
+  button.textContent = enabled ? "🔊" : "🔇";
+  button.setAttribute("aria-pressed", String(enabled));
+  $("#ccSoundSetting")?.setAttribute("aria-pressed", String(enabled));
 }
-document.addEventListener(
-  "pointerdown",
-  () => {
-    ac();
-    if (!document.body.dataset.sx) {
-      document.body.dataset.sx = 1;
-      if ($("#ld") && !snd._p) {
-        snd._p = 1;
-        snd.start();
-      }
-    }
-  },
-  { passive: true },
-);
+subscribeToSound(renderSoundButton);
 document.addEventListener(
   "click",
   (event) => {
-    if (event.target.closest?.("button:not(:disabled),.cbar,.workspace-link"))
-      snd.tap();
+    const control = event.target.closest?.("button:not(:disabled),.cbar,.workspace-link");
+    if (!control || control.matches("#ldh, #sb, #ccSoundSetting")) return;
+    void soundReady();
+    setTimeout(() => play("tap"), 0);
   },
   { capture: true, passive: true },
 );
@@ -2198,9 +2073,6 @@ const VW = {
   hr: vHr,
   settings: vSettings,
 };
-const openingSoundHint = $("#ldh");
-if (openingSoundHint && AU.on && (window.AudioContext || window.webkitAudioContext))
-  openingSoundHint.textContent = "Tap anywhere for sound";
 document.addEventListener("forma-opening-done", () => {
   if (S) pgAnim();
 }, {once:true});

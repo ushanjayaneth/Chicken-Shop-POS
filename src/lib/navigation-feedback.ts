@@ -2,34 +2,6 @@ import {useLayoutEffect, useRef} from 'react';
 import type {Page} from '../../shared/types';
 import '../styles/navigation-feedback.css';
 
-let context: AudioContext | undefined;
-let lastTap = -Infinity;
-
-export function playNavigationTap() {
-  if (!window.AudioContext || performance.now() - lastTap < 55) return;
-  try {
-    const audio = context ??= new AudioContext();
-    lastTap = performance.now();
-    if (audio.state === 'suspended') void audio.resume().catch(() => {});
-    const start = audio.currentTime;
-    const tone = audio.createOscillator();
-    const volume = audio.createGain();
-    tone.type = 'triangle';
-    tone.frequency.setValueAtTime(760, start);
-    tone.frequency.exponentialRampToValueAtTime(420, start + .046);
-    volume.gain.setValueAtTime(.001, start);
-    volume.gain.linearRampToValueAtTime(.052, start + .006);
-    volume.gain.exponentialRampToValueAtTime(.001, start + .054);
-    tone.connect(volume);
-    volume.connect(audio.destination);
-    tone.addEventListener('ended', () => {tone.disconnect(); volume.disconnect();}, {once: true});
-    tone.start(start);
-    tone.stop(start + .058);
-  } catch {
-    // Audio feedback is optional and must never block navigation.
-  }
-}
-
 export function reducedMotion() {
   return matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -83,10 +55,10 @@ export function useNavigationFeedback(page: Page | null) {
     });
     marker.hidden = false;
     const animation = marker.animate([
-      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: .7},
-      {transform: 'translate(0, 0)', opacity: .34, offset: .73},
+      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: .75},
+      {transform: 'translate(0, 0)', opacity: .4, offset: .8},
       {transform: 'translate(0, 0)', opacity: 0},
-    ], {duration: 240, easing: 'cubic-bezier(.32, .64, .42, 1)'});
+    ], {duration: 420, easing: 'cubic-bezier(.22, 1, .36, 1)'});
     movement.current = animation;
     animation.onfinish = () => {
       if (movement.current !== animation) return;

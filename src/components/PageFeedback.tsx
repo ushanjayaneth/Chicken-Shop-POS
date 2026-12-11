@@ -31,43 +31,22 @@ const pageDetails: Record<string, {selector: string; reveal: Reveal}> = {
 };
 
 const detailFrames: Record<Reveal, Keyframe[]> = {
-  rise: [{opacity: .36, translate: '0 14px'}, {opacity: 1, translate: '0 0'}],
-  settle: [{opacity: .42, scale: .965}, {opacity: 1, scale: 1}],
-  fade: [{opacity: .2}, {opacity: 1}],
+  rise: [{opacity: 0, translate: '0 18px'}, {opacity: 1, translate: '0 0'}],
+  settle: [{opacity: 0, scale: .95, translate: '0 10px'}, {opacity: 1, scale: 1, translate: '0 0'}],
+  fade: [{opacity: 0}, {opacity: 1}],
 };
 
 type Scene = {selector: string; frames: Keyframe[]; compact: number; wide: number; duration: number};
 
+const cardIn: Keyframe[] = [{opacity: .25, translate: '0 20px', scale: .96}, {opacity: 1, translate: '0 0', scale: 1}];
 const pageScenes: Record<string, Scene> = {
-  pos: {
-    selector: '.menu-grid > .product-card',
-    frames: [
-      {opacity: .35, transform: 'perspective(720px) translateY(28px) rotateX(9deg) scale(.975)'},
-      {opacity: 1, transform: 'none'},
-    ],
-    compact: 4, wide: 8, duration: 300,
-  },
-  orders: {
-    selector: '.orders-grid > .order-card',
-    frames: [{opacity: .32, translate: '-23px 8px'}, {opacity: 1, translate: '0 0'}],
-    compact: 3, wide: 6, duration: 310,
-  },
-  'held-bills': {
-    selector: '.held-bills-grid > .order-card',
-    frames: [
-      {opacity: .35, transform: 'perspective(650px) translateY(17px) rotateX(-8deg) scale(.95)'},
-      {opacity: 1, transform: 'none'},
-    ],
-    compact: 3, wide: 6, duration: 310,
-  },
+  pos: {selector: '.menu-grid > .product-card', frames: cardIn, compact: 6, wide: 18, duration: 460},
+  orders: {selector: '.orders-grid > .order-card', frames: cardIn, compact: 4, wide: 9, duration: 460},
+  'held-bills': {selector: '.held-bills-grid > .order-card', frames: cardIn, compact: 4, wide: 9, duration: 460},
   overview: {
     selector: '.management-overview-grid .overview-graph-series',
-    frames: [
-      {opacity: .28, scale: '1 .18'},
-      {opacity: 1, scale: '1 1.04', offset: .76},
-      {opacity: 1, scale: '1 1'},
-    ],
-    compact: 1, wide: 1, duration: 560,
+    frames: [{opacity: 0, scale: '1 0'}, {opacity: 1, scale: '1 1'}],
+    compact: 1, wide: 1, duration: 700,
   },
 };
 
@@ -85,13 +64,13 @@ export function PageReveal({page}: {page: string}) {
       .filter(node => !node.contains(title) && !node.parentElement?.closest(selector))
       .slice(0, compact ? 2 : 3);
     const options = {
-      duration: compact ? 250 : 290,
-      easing: 'cubic-bezier(.24, .68, .34, 1)',
+      duration: compact ? 380 : 460,
+      easing: 'cubic-bezier(.22, 1, .36, 1)',
       fill: 'backwards',
     } satisfies KeyframeAnimationOptions;
     // Limit composited elements to the heading and a few small sections.
     const animations = [
-      title?.animate?.([{opacity: .35, translate: '0 7px'}, {opacity: 1, translate: '0 0'}], options),
+      title?.animate?.([{opacity: 0, translate: '0 10px'}, {opacity: 1, translate: '0 0'}], options),
       ...details.map((detail, index) => detail.animate?.(detailFrames[reveal],
         {...options, delay: 26 + index * (compact ? 22 : 34)})),
     ];
@@ -109,8 +88,8 @@ export function PageReveal({page}: {page: string}) {
       const revealScene = (element: Element, index: number) => {
         animations.push(element.animate?.(scene.frames, {
           ...options,
-          duration: scene.duration - (compact && page !== 'overview' ? 30 : 0),
-          delay: Math.min(92, index * (compact ? 22 : 17)),
+          duration: scene.duration,
+          delay: compact ? Math.min(128, index * 24) : Math.min(360, index * 32),
         }));
       };
       elements.filter(element => near.has(element)).forEach(revealScene);

@@ -1,0 +1,93 @@
+/* Finish layer: depth, press feedback and entrances. Loaded last. */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.44, 1);
+}
+.button, .icon-button, .nav-item, .category-tabs button, .payment-methods button, .quantity-control button {
+  transition: transform 0.22s var(--spring), background-color 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.25s, filter 0.2s;
+}
+:is(.button, .icon-button, .category-tabs button, .payment-methods button, .quantity-control button):active:not(:disabled) {
+  transform: scale(0.95);
+  transition-duration: 0.06s;
+}
+.nav-item:active { transform: scale(0.98); }
+.button-primary:not(:disabled) { box-shadow: 0 6px 20px -8px #ffb82e99, inset 0 1px 0 #ffffff55; }
+:is(.input, .select, .search-input):focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 22%, transparent); }
+:is(button, a, [tabindex]):focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.button-primary:focus-visible { outline-color: var(--shop-gold); }
+
+.product-card {
+  transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out), border-color 0.25s;
+}
+.product-card:active:not(:disabled) { transform: scale(0.965); transition-duration: 0.07s; }
+.product-image-wrap img { transition: transform 0.6s var(--ease-out); }
+@media (hover: hover) {
+  .product-card:hover:not(:disabled) {
+    transform: translateY(-4px);
+    border-color: color-mix(in srgb, var(--mint) 55%, transparent);
+    box-shadow: 0 18px 34px -18px #000c, 0 0 0 1px color-mix(in srgb, var(--mint) 18%, transparent);
+  }
+  .product-card:hover .product-image-wrap img { transform: scale(1.06); }
+  .button-primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 10px 26px -8px #ffb82ecc; }
+  .nav-item:hover > svg { transform: translateX(2px); }
+}
+.nav-item > svg { transition: transform 0.3s var(--spring); }
+
+.cart-line { animation: line-in 0.4s var(--ease-out) backwards; }
+.modal-backdrop { animation: fade-in 0.22s ease both; }
+.modal { animation: dialog-in 0.42s var(--ease-out) backwards; }
+.toast { animation: toast-in 0.48s var(--spring) backwards; position: relative; overflow: hidden; }
+.toast::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.45;
+  transform-origin: left;
+  animation: toast-life 5.5s linear forwards;
+}
+.notification-popover { animation: dialog-in 0.3s var(--ease-out) backwards; transform-origin: top right; }
+
+/* Opening and sign-in */
+.loading-state { flex-direction: column; gap: 16px; }
+.loading-dots { display: flex; gap: 7px; }
+.loading-dots i { width: 9px; height: 9px; border-radius: 3px; background: #ff956c; animation: dot-hop 0.9s ease-in-out infinite; }
+.loading-dots i:nth-child(2) { background: #9e75f2; animation-delay: 0.12s; }
+.loading-dots i:nth-child(3) { background: #53ddb2; animation-delay: 0.24s; }
+.login-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 50% at 15% 85%, #ffce4214, transparent 70%),
+    radial-gradient(45% 40% at 90% 10%, #70aaf81f, transparent 70%);
+}
+.login-copy > *, .login-box > * { animation: rise-in 0.65s var(--ease-out) backwards; }
+:is(.login-copy, .login-box) > :nth-child(2) { animation-delay: 60ms; }
+:is(.login-copy, .login-box) > :nth-child(3) { animation-delay: 120ms; }
+:is(.login-copy, .login-box) > :nth-child(4) { animation-delay: 180ms; }
+:is(.login-copy, .login-box) > :nth-child(n + 5) { animation-delay: 240ms; }
+.login-copy h1 em {
+  background: linear-gradient(100deg, var(--shop-gold), #ff9d5c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.login-orb { animation: orb-drift 14s ease-in-out infinite alternate; }
+
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(16px); } }
+@keyframes line-in { from { opacity: 0; transform: translateX(22px); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(22px) scale(0.955); } }
+@keyframes toast-in { from { opacity: 0; transform: translateX(60px) scale(0.94); } }
+@keyframes toast-life { to { transform: scaleX(0); } }
+@keyframes dot-hop { 40% { transform: translateY(-8px) rotate(45deg); } }
+@keyframes orb-drift { to { transform: translate(-46px, -34px) scale(1.07); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast::after { display: none; }
+}

@@ -1,3 +1,4 @@
+import {play} from '../lib/sound';
 import {usePriceModeMotion} from '../lib/price-mode-motion';
 import {isWeightedUnit,lineAmount,roundSaleQuantity,salePrice,type PriceMode} from '../../shared/retail';
 import ProductPhoto from '../components/ProductPhoto';
@@ -286,6 +287,7 @@ export default function POS({
   function applyQuantity(count: number) {
     const item = quantityProduct;
     if (!item) return;
+    play('add');
     setLines(previous => previous.some(line => line.menuItemId === item.id) ?
       previous.map(line => line.menuItemId === item.id ? {...line, quantity: count, discount: Math.min(line.discount || 0, lineAmount(item.price, count))} : line) :
       [...previous, {menuItemId: item.id, quantity: count, note: ''}]);
@@ -303,6 +305,7 @@ export default function POS({
       return;
     }
     if (isWeightedUnit(item.saleUnit)) {setQuantityItem(item.id);return;}
+    play('add');
     setLines((previous) => {
       const existing = previous.find((l) => l.menuItemId === item.id);
       return existing
@@ -323,6 +326,7 @@ export default function POS({
   });
   function adjust(id: string, delta: number) {
     if (busy) return;
+    play(delta < 0 ? 'remove' : 'add');
     setLines((previous) =>
       previous
         .map((l) =>
@@ -1530,6 +1534,7 @@ export function PaymentDialog({
         received: method === "cash" ? receivedMinor : minor,
         reference: method === "credit" ? "" : reference,
       });
+      play('cash');
       notify(
         method === "credit"
           ? `${paidNowMinor > 0 ? `${money(paidNowMinor)} received in cash. ` : ''}${money(loanAmount)} added to ${customer?.name}'s loan.`
