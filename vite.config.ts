@@ -22,11 +22,10 @@ export default defineConfig({
     name: 'forma-opening',
     transformIndexHtml: {
       order: 'pre',
-      handler(html, context) {
+      handler(html) {
         if (!html.includes('<!-- forma-opening -->')) return;
-        const title = context.filename.endsWith('coconut.html') ? 'Coconut Retail Workspace' : 'Mr. Chicken House POS';
         return {
-          html: html.replace('<!-- forma-opening -->', readFileSync(openingTemplate, 'utf8').replace('__WORKSPACE_TITLE__', title)),
+          html: html.replace('<!-- forma-opening -->', readFileSync(openingTemplate, 'utf8')),
           tags: [{tag:'script', children:openingTheme, injectTo:'head-prepend'}],
         };
       },

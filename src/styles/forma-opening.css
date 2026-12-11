@@ -7,21 +7,28 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: light-dark(#fcf8f6, #091a17);
-  color: light-dark(#163e31, #dff7eb);
+  background: radial-gradient(ellipse at center, light-dark(#fff, #241a38), light-dark(#f7f3fc, #110d1d));
+  color: light-dark(#36264f, #efe5fb);
   transition: opacity 0.42s cubic-bezier(0.4, 0, 0.2, 1);
 }
 :root[data-theme="light"] #ld { color-scheme: light; }
-:root[data-theme="dark"] #ld { color-scheme: dark; }
-:root[data-theme="dark"] #ld .forma-base { filter: url(#forma-ink); }
+:root[data-theme="dark"] #ld {
+  color-scheme: dark;
+  --forma-brightness: 1.3;
+  --forma-software-tone: brightness(0) invert(1);
+}
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) #ld .forma-base { filter: url(#forma-ink); }
+  :root:not([data-theme="light"]) #ld {
+    --forma-brightness: 1.3;
+    --forma-software-tone: brightness(0) invert(1);
+  }
 }
 #ld.out {
   opacity: 0;
   pointer-events: none;
 }
 .ldc {
+  box-sizing: border-box;
   display: grid;
   justify-items: center;
   width: 100%;
@@ -41,7 +48,7 @@
   font-weight: 800;
 }
 .forma-credit span:last-child {
-  color: light-dark(#536d60, #b8d0c5);
+  color: light-dark(#624e77, #c5b4da);
 }
 .forma-card {
   position: relative;
@@ -58,18 +65,18 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  filter: url(#forma-ink) brightness(var(--forma-brightness, 1));
 }
 .forma-base {
-  clip-path: inset(24% 0 0);
+  clip-path: polygon(0 25%, 100% 25%, 100% 72%, 25% 72%, 25% 100%, 0 100%);
   opacity: 0;
   z-index: 1;
 }
 .forma-piece {
   opacity: 0;
-  filter: url(#forma-ink);
 }
 .forma-symbol {
-  clip-path: inset(24% 75% 0 0);
+  clip-path: inset(25% 75% 0 0);
   --delay: 100ms;
 }
 .forma-o {
@@ -88,8 +95,9 @@
   clip-path: inset(21% 0 29% 77.2%);
   --delay: 400ms;
 }
-.forma-software {
-  clip-path: inset(72% 0 0 25%);
+#ld .forma-software {
+  clip-path: inset(72% 45% 10% 25%);
+  filter: url(#forma-software-ink) var(--forma-software-tone, brightness(1));
   --delay: 550ms;
 }
 #ld.opening .forma-piece {
@@ -101,49 +109,20 @@
   animation: forma-reveal 140ms ease 1.35s both;
 }
 .forma-credit,
-.ldt,
 #ldh {
   opacity: 0;
 }
 #ld.opening .forma-credit {
   animation: forma-caption 520ms ease-out both;
 }
-#ld.opening .ldt {
-  animation: forma-caption 480ms ease-out 710ms both;
-}
 #ld.opening #ldh {
   animation: forma-caption 420ms ease-out 900ms both;
 }
-.ldt {
-  font-size: clamp(17px, 4vw, 23px);
-  font-weight: 750;
-  letter-spacing: -0.02em;
-}
-.ldb {
-  height: 3px;
-  width: min(168px, 48vw);
-  margin-top: 4px;
-  border-radius: 20px;
-  overflow: hidden;
-  background: light-dark(#cce5d7, #254c40);
-}
-.ldb i {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  transform: scaleX(0);
-  transform-origin: right;
-  background: linear-gradient(90deg, light-dark(#27724f, #56bf97), light-dark(#58c69c, #a0ebc9));
-}
-#ld.opening .ldb i {
-  animation: forma-progress 1.55s cubic-bezier(0.4, 0, 0.32, 1) both;
-}
 #ldh {
-  color: light-dark(#596e62, #b8d0c5);
+  color: light-dark(#624e77, #c5b4da);
   font-size: 11px;
-  min-height: 16px;
 }
+#ldh:empty { display: none; }
 @keyframes forma-arrive {
   from {
     opacity: 0;
@@ -183,16 +162,10 @@
     transform: none;
   }
 }
-@keyframes forma-progress {
-  to {
-    transform: scaleX(1);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   #ld, #ld * { transition-duration: 0ms !important; animation-duration: .01ms !important; animation-delay: 0ms !important; }
   #ld .forma-base,
   #ld .forma-credit,
-  #ld .ldt,
   #ld #ldh {
     opacity: 1;
   }

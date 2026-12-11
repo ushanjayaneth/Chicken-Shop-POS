@@ -12,11 +12,24 @@
             <filter id="forma-ink" color-interpolation-filters="sRGB">
               <feColorMatrix
                 type="matrix"
-                values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -1.6 -1.6 -1.6 1 3.49"
+                values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -4.4 -4.4 -4.4 0 11.8"
               />
+              <feMorphology operator="erode" radius="0.85" result="ink" />
+              <feComposite in="SourceGraphic" in2="ink" operator="in" />
+            </filter>
+            <filter id="forma-software-ink" color-interpolation-filters="sRGB">
+              <feColorMatrix
+                type="matrix"
+                values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.425 0 0 0 1.263"
+                result="software-mask"
+              />
+              <feComposite in="software-mask" in2="SourceAlpha" operator="in" result="software-ink" />
+              <feFlood flood-color="#2f4da7" />
+              <feComposite in2="software-ink" operator="in" />
             </filter>
           </svg>
           <img class="forma-base" src="/images/coconut/ju-forma.png" alt="" />
+          <img class="forma-base forma-software" src="/images/coconut/ju-forma.png" alt="" />
           <img
             class="forma-piece forma-symbol"
             src="/images/coconut/ju-forma.png"
@@ -48,8 +61,6 @@
             alt=""
           />
         </div>
-        <div class="ldt">__WORKSPACE_TITLE__</div>
-        <div class="ldb" id="ldb" aria-hidden="true"><i></i></div>
         <div id="ldh"></div>
       </div>
     </div>
