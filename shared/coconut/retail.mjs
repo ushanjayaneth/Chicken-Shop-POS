@@ -147,7 +147,7 @@ export function withRetailDefaults(snapshot) {
     ...snapshot,
     retail: {
       ...retail,
-      p: { ...defaults, ...retail?.p },
+      p: { ...(retail?.catalogInitialized ? {} : defaults), ...retail?.p },
       meta: { no: 0, ...retail?.meta },
     },
   };

@@ -12,9 +12,9 @@ The Coconut Retail Workspace includes sales and returns, held bills, product pho
 
 ## Previous records
 
-The first shared Shop POS opens with the previous product catalog, opening stock and outstanding customer loan balances. Previous bills and loan payment history can be downloaded using **Previous shop records**. They stay in the original Firebase collections.
+The live Shop and Coconut workspaces start with empty business records after the reset. Each workspace keeps its PIN. Old device queues belong to the previous workspace and cannot upload to the new one.
 
-Coconut retail starts with the product catalogue from the supplied design. Use **Export previous ledger** to download the earlier coconut operations records, including stock movements and opening floats. Retail and previous records use separate records within the same authenticated Firebase workspace.
+Use **Open demo** to practice with sample stock in either workspace without a PIN. Demo sales and totals use a separate browser database and never sync to Firebase.
 
 ## Run locally
 

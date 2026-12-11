@@ -1,10 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+
+const openingTemplate = new URL('./src/forma-opening.html', import.meta.url);
+const openingTheme = `try {
+  const theme = localStorage.getItem('pol-theme');
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+} catch {}`;
 
 export default defineConfig({
   css:{postcss:{plugins:[{postcssPlugin:'workspace-font-scale',Declaration(declaration:{prop:string;value:string}){if(declaration.prop==='font-size'&&/^\d+(?:\.\d+)?px$/.test(declaration.value))declaration.value=`calc(${declaration.value} * var(--font-scale, 1))`;}}]}},
-  plugins: [react(), VitePWA({
+  plugins: [{
+    name: 'forma-opening',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, context) {
+        if (!html.includes('<!-- forma-opening -->')) return;
+        const title = context.filename.endsWith('coconut.html') ? 'Coconut Retail Workspace' : 'Mr. Chicken House POS';
+        return {
+          html: html.replace('<!-- forma-opening -->', readFileSync(openingTemplate, 'utf8').replace('__WORKSPACE_TITLE__', title)),
+          tags: [{tag:'script', children:openingTheme, injectTo:'head-prepend'}],
+        };
+      },
+    },
+  }, react(), VitePWA({
     registerType: 'prompt',
     includeAssets: ['icons/app-icon-192.png', 'icons/app-icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.ico'],
     manifest: {
@@ -24,7 +44,7 @@ export default defineConfig({
       globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}',
         'assets/plus-jakarta-sans-latin-*.woff2', 'assets/noto-sans-sinhala-sinhala-600-normal-*.woff2'],
       maximumFileSizeToCacheInBytes: 4_000_000,
-      navigateFallbackDenylist:[/^\/api\//,/^\/coconut\.html$/], cleanupOutdatedCaches:true,
+      navigateFallbackDenylist:[/^\/api\//,/^\/(?:coconut|demo)\.html(?:[?#]|$)/], cleanupOutdatedCaches:true,
       runtimeCaching:[{
         urlPattern:({request,url})=>request.destination==='font' && url.origin===self.location.origin,
         handler:'CacheFirst',
@@ -40,5 +60,5 @@ export default defineConfig({
     },
   })],
   server: {host:'0.0.0.0',port:5173,proxy:{'/api':{target:'http://127.0.0.1:3001',changeOrigin:false}}},
-  build: {rollupOptions:{input:{shop:'index.html',coconut:'coconut.html'}},outDir:'dist',sourcemap:false,chunkSizeWarningLimit:800},
+  build: {rollupOptions:{input:{shop:'index.html',coconut:'coconut.html',demo:'demo.html'}},outDir:'dist',sourcemap:false,chunkSizeWarningLimit:800},
 });

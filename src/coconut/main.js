@@ -8,6 +8,7 @@ import {
   ledgerCollections,
 } from "../../shared/coconut/workspace.mjs";
 import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
+import {coconutGeneration} from "../../shared/chicken-live-generation";
 import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
 import {
   installInstructions,
@@ -15,11 +16,11 @@ import {
   requestAppInstall,
   subscribeToAppInstall,
 } from "../lib/app-install";
-import { animateOpening, refreshRetail, renderRetail } from "./retail.js";
+import { refreshRetail, renderRetail } from "./retail.js";
 import "./workspace.css";
 import "./login.css";
 
-const db = new Dexie("chicken-house-coconut-v1");
+const db = new Dexie("chicken-house-coconut-" + coconutGeneration);
 db.version(1).stores({ workspace: "" });
 const load = () => db.workspace.get("current");
 const put = (state) => db.workspace.put(state, "current");
@@ -77,7 +78,7 @@ function hideLogin() {
 }
 
 async function cloud(action, body) {
-  const response = await fetch("/api/coconut?action=" + action, {
+  const response = await fetch("/api/coconut?" + new URLSearchParams({action, generation:coconutGeneration}), {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
     headers:
@@ -450,7 +451,7 @@ signOut.addEventListener("click", async () => {
 });
 
 if ("BroadcastChannel" in window) {
-  channel = new BroadcastChannel("chicken-coconut-retail");
+  channel = new BroadcastChannel("chicken-coconut-retail-" + coconutGeneration);
   channel.onmessage = async (event) => {
     if (!signedIn) return;
     if (event.data === "signed-out") {
@@ -477,5 +478,4 @@ setInterval(() => {
     void requestSync();
 }, 15000);
 if ("serviceWorker" in navigator) registerSW({ immediate: true });
-animateOpening();
 void boot();

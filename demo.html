@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chicken House POS · Demo</title>
+  <link rel="icon" href="/icons/favicon.ico">
+</head>
+<body>
+  <main>
+    <header><div><p class="tag">Demo</p><h1>Chicken House POS</h1></div><a id="back" href="/">Back to live workspace</a></header>
+    <p>Practice a sale with sample stock. Demo sales and totals stay on this device.</p>
+    <nav aria-label="Demo workspace">
+      <button type="button" data-space="shop">Shop POS</button>
+      <button type="button" data-space="coconut">Coconut Workspace</button>
+    </nav>
+    <div class="totals">
+      <dl><dt>Demo sales</dt><dd id="sales">0</dd></dl>
+      <dl><dt>Demo revenue</dt><dd id="revenue">Rs. 0.00</dd></dl>
+    </div>
+    <div class="workspace">
+      <section><h2>Sample stock</h2><div id="products"></div></section>
+      <section><h2>Current order</h2><div id="cart"></div>
+        <p class="total">Total <strong id="total">Rs. 0.00</strong></p>
+        <button type="button" id="charge">Record demo sale</button>
+        <p id="status" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="/src/demo.ts"></script>
+</body>
+</html>

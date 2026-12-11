@@ -142,10 +142,6 @@ async function removeExpense(id) {
   S.dr = S.dr.filter((row) => row.id !== id);
   if (await save()) draw();
 }
-try {
-  const t = localStorage.getItem("pol-theme");
-  if (t) document.documentElement.dataset.theme = t;
-} catch (e) {}
 function theme() {
   const r = document.documentElement,
     d = r.dataset.theme
@@ -2201,21 +2197,12 @@ const VW = {
   hr: vHr,
   settings: vSettings,
 };
-export async function animateOpening() {
-  const loader = $("#ld");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const logo = $(".forma-base");
-  const delay = (time) => new Promise((resolve) => setTimeout(resolve, time));
-  await Promise.race([logo.decode().catch(() => {}), delay(240)]);
-  loader.classList.add("opening");
-  if (AU.on && (window.AudioContext || window.webkitAudioContext))
-    $("#ldh").textContent = "Tap anywhere for sound";
-  await delay(reduced ? 160 : 1780);
-  loader.classList.add("out");
+const openingSoundHint = $("#ldh");
+if (openingSoundHint && AU.on && (window.AudioContext || window.webkitAudioContext))
+  openingSoundHint.textContent = "Tap anywhere for sound";
+document.addEventListener("forma-opening-done", () => {
   if (S) pgAnim();
-  await delay(reduced ? 0 : 420);
-  loader.remove();
-}
+}, {once:true});
 
 $("#sb").addEventListener("click", toggleSnd);
 $("#ccTheme").addEventListener("click", theme);

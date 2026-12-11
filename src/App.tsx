@@ -195,6 +195,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
         >
           <div className="login-links">
             <a className="button button-ghost workspace-switch" href="/coconut.html"><Leaf size={15}/> Coconut workspace</a>
+            <a className="button button-ghost workspace-switch" href="/demo.html">Open demo</a>
             <InstallAppButton className="button button-ghost" />
           </div>
           <div className="login-lock">
@@ -262,6 +263,10 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
       </section>
     </div>
   );
+}
+
+function OpeningStatus({label}: {label: string}) {
+  return <div className="loading-state" role="status">{label}</div>;
 }
 
 function WorkspaceApp() {
@@ -677,7 +682,7 @@ function WorkspaceApp() {
     }
     setStarting(false);
   }
-  if (starting) return <Spinner />;
+  if (starting) return <OpeningStatus label="Opening workspace…"/>;
   if (!user&&sharedCloudSource())return <CloudPOSEntry source={sharedCloudSource()!}/>;
   if (!user) return <><Login onLogin={onLogin} onSetup={()=>setDeviceSetup(true)} onRestore={()=>setDeviceRestore(true)} deviceInfo={deviceInfo}/><Suspense fallback={<Spinner label="Opening device setup"/>}>{deviceSetup&&<DeviceSetup onClose={()=>setDeviceSetup(false)} onComplete={(next)=>{setDeviceSetup(false);setBranchId('b1');setUser(next);uiStorage.setItem('retail-device-last-user',JSON.stringify(next));void getLocalWorkspaceInfo().then(setDeviceInfo);}}/>}{deviceRestore&&<InitialDeviceRestore onClose={()=>setDeviceRestore(false)}/>}</Suspense></>;
   if (!data || data.branch.id !== branchId) {
@@ -697,7 +702,7 @@ function WorkspaceApp() {
           </button>
         </div>
       );
-    return <Spinner label="Opening your branch workspace" />;
+    return <OpeningStatus label="Opening your branch workspace…"/>;
   }
   const title =
     navigation.flatMap((n) => n.items).find((n) => n.id === page)?.label ||
@@ -932,6 +937,7 @@ function WorkspaceApp() {
               </span>
               <span>
                 {chickenShop.name} <i style={{ opacity: 0.4 }}>·</i> v0.1.0
+                <a className="button button-ghost button-small workspace-switch" href="/demo.html">Open demo</a>
                 {page === 'settings' && <img className="settings-forma-mark" src="/images/coconut/forma-mark.png" alt="FORMA Software" width="36" height="41" />}
               </span>
             </div>
@@ -1081,7 +1087,7 @@ function CloudPOSEntry({source}:{source?:string}){
   if(authenticated===false)return <Login cloudLogin={signIn}/>;
   if(error)return <div className="boot-error panel"><h2>Let’s reconnect your workspace.</h2><p role="alert">{error}</p><button className="button button-primary" onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={14}/> Try again</button></div>;
   if(authenticated&&source)return <NavigationProvider><WorkspaceApp/></NavigationProvider>;
-  return <Spinner label="Connecting your shop data"/>;
+  return <OpeningStatus label="Connecting your shop data…"/>;
 }
 function AutomaticCloudEntry(){
   const [configured,setConfigured]=useState<boolean|null>(null);
@@ -1117,7 +1123,7 @@ function AutomaticCloudEntry(){
     return()=>{active=false;};
   },[attempt]);
   if(error)return <div className="boot-error panel"><h2>Let’s reconnect your workspace.</h2><p role="alert">{error}</p><button className="button button-primary" onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={14}/> Try again</button></div>;
-  if(configured===null)return <Spinner label="Opening retail workspace"/>;
+  if(configured===null)return <OpeningStatus label="Opening retail workspace…"/>;
   return configured?<CloudPOSEntry/>:<NavigationProvider><WorkspaceApp/></NavigationProvider>;
 }
 export default function App(){

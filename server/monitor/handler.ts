@@ -1,5 +1,6 @@
 import {chickenOpeningRecords, chickenShopArchive} from '../chicken-legacy.js';
 import {chickenBranch, chickenShop} from '../../shared/chicken-shop.js';
+import {chickenShopTenant,chickenShopSource} from '../../shared/chicken-live-generation.js';
 import {createHash,createHmac,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {CLOUD_MONITOR_KINDS,CLOUD_MONITOR_MAX_BYTES,type CloudSource,type CloudChange} from '../../shared/cloud-monitor.js';
@@ -32,7 +33,12 @@ function validateData(value:unknown,depth=0):void {
 }
 export interface MonitorOptions {store?:MonitorStore;env?:NodeJS.ProcessEnv;cookieName?:string}
 export function createMonitorHandler(options:MonitorOptions={}) {
-  const env=options.env??process.env;
+  const config=options.env??process.env;
+  // Retired shop devices cannot write into the new tenant, even with an old session.
+  const env=!options.store&&config.CLOUD_TENANT_ID==='chicken-shop'
+    ? {...config,CLOUD_TENANT_ID:chickenShopTenant,CLOUD_IMPORT_CHICKEN_LEGACY:'false'}
+    : config;
+  const primarySource=env.CLOUD_TENANT_ID===chickenShopTenant?chickenShopSource:'main-store';
   const admin=createAdminAccess(env);
   const cookieName=options.cookieName??'retail-cloud';
   const posSessionSeconds=365*86400;
@@ -180,10 +186,10 @@ export function createMonitorHandler(options:MonitorOptions={}) {
         const input=z.object({create:z.boolean().default(false)}).strict().parse(body);
         // An old heartbeat could leave an unindexed main-store shell with no
         // enrollment identity or business data. It is not an unfinished import.
-        const emptyLegacyShell=(value:Projection)=>value.source.sourceId==='main-store'&&!value.source.workspaceId&&!value.source.epoch&&!value.source.revoked&&!value.metadata.settings&&Object.keys(value.records).length===0&&Object.keys(value.commands??{}).length===0;
+        const emptyLegacyShell=(value:Projection)=>value.source.sourceId===primarySource&&!value.source.workspaceId&&!value.source.epoch&&!value.source.revoked&&!value.metadata.settings&&Object.keys(value.records).length===0&&Object.keys(value.commands??{}).length===0;
         for(let attempt=0;attempt<6;attempt++){
-          const listed=await store.list(),canonical=await store.get('main-store');
-          if(canonical&&!listed.some(source=>source.sourceId==='main-store'))listed.push(canonical.source);
+          const listed=await store.list(),canonical=await store.get(primarySource);
+          if(canonical&&!listed.some(source=>source.sourceId===primarySource))listed.push(canonical.source);
           const projections=(await Promise.all(listed.filter(source=>!source.revoked).map(source=>store.get(source.sourceId)))).filter((value):value is Projection=>Boolean(value&&!value.source.revoked&&!emptyLegacyShell(value)));
           const usable=projections.filter(value=>value.source.ready&&value.metadata.settings&&Object.values(value.records).some(row=>row.kind==='branch'));
           const shared=usable.filter(value=>value.source.shared);
@@ -198,7 +204,7 @@ export function createMonitorHandler(options:MonitorOptions={}) {
           if(!input.create)return reply({sourceId:null,empty:true});
           // Initialize an empty cloud business only; never replace existing records.
           if(canonical?.source.revoked)return fail('The primary workspace was revoked. Select an authorized workspace.',409);
-          const timestamp=now(),sourceId='main-store';
+          const timestamp=now(),sourceId=primarySource;
           const settings={businessName:chickenShop.name,tagline:chickenShop.tagline,currency:'LKR',taxRate:0,serviceChargeRate:0,receiptFooter:'Thank you for your order.',lowStockAlerts:true,autoPrint:false,language:'en',receiptPaperWidthMm:80,receiptContentWidthMm:72,receiptMarginMm:2,receiptOffsetMm:0,receiptFontSize:10};
           const rows:CloudChange[]=[
             {kind:'branch',id:'b1',branchId:null,value:{...chickenBranch}},

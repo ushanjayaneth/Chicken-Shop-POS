@@ -8,4 +8,18 @@ import './styles/management.css';
 import './styles/responsive.css';
 import './styles/retail.css';
 
+// The retired live source can still exist in offline storage and old bookmarks.
+// Keep that storage intact, but route the normal entry through the new PIN flow.
+const staleSource = 'main-store';
+const url = new URL(location.href);
+if (url.searchParams.get('shared') === staleSource) {
+  url.searchParams.delete('shared');
+  history.replaceState(history.state, '', url);
+}
+try {
+  if (localStorage.getItem('retail-cloud-preferred-source') === staleSource) {
+    localStorage.removeItem('retail-cloud-preferred-source');
+  }
+} catch { /* Private browsing may disable storage. */ }
+
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

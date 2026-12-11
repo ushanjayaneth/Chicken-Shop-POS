@@ -5,6 +5,28 @@ import {createCoconutHandler} from '../server/coconut.js';
 import {createMonitorHandler} from '../server/monitor/handler.js';
 import {MemoryMonitorStore} from '../server/monitor/store.js';
 import {scryptSync} from 'node:crypto';
+import {chickenShopSource, chickenShopTenant} from '../shared/chicken-live-generation.js';
+
+test('the new Shop tenant creates an empty live business without importing legacy stock', async () => {
+  const store = new MemoryMonitorStore();
+  const pin = '61978201';
+  const handler = createMonitorHandler({store, env:{
+    CLOUD_TENANT_ID:chickenShopTenant,
+    CLOUD_IMPORT_CHICKEN_LEGACY:'true',
+    CLOUD_POS_PIN:pin,
+    CLOUD_SESSION_SECRET:'test-only-cookie-signing-secret-with-at-least-32-characters',
+  }});
+  const request = (action: string, body: object, cookie = '') => handler(new Request('https://shop.test/api/cloud?action='+action, {
+    method:'POST', headers:{origin:'https://shop.test','content-type':'application/json',cookie},body:JSON.stringify(body),
+  }));
+  const login = await request('pos-login',{pin});
+  const response = await request('workspace',{create:true},login.headers.get('set-cookie')!.split(';')[0]);
+  assert.deepEqual(await response.json(),{sourceId:chickenShopSource});
+  assert.equal(await store.get('main-store'),null);
+  const projection = await store.get(chickenShopSource);
+  assert.ok(projection);
+  assert.deepEqual(Object.values(projection.records).map(row=>row.kind).sort(),['branch','category','settings','staff']);
+});
 
 test('legacy Coconut import excludes shop sales, shop cash, and private settings', () => {
   const snapshot = coconutSnapshot({
@@ -34,6 +56,15 @@ test('offline Coconut purchases replay once and concurrent overselling is refuse
   const accepted = applyCoconutCommand(first.snapshot,sell('sale-device-one'));
   assert.throws(()=>applyCoconutCommand(accepted.snapshot,sell('sale-device-two')), /Available .* changed/);
   assert.throws(()=>applyCoconutCommand(accepted.snapshot,{id:'wrong-collection',updates:{'items/item':{name:'Shop stock'}},expected:{'items/item':null}}), /Invalid coconut record/);
+});
+
+test('a reset live catalogue stays empty until a real product is added', () => {
+  const fresh = {...coconutSnapshot({}, {}), retail:{catalogInitialized:true}};
+  assert.deepEqual(publicSnapshot(fresh).retail, {catalogInitialized:true, p:{}, meta:{no:0}});
+  const product = {id:'first', n:'Fresh coconut', cat:'Coconuts', u:'pcs', ic:'🥥', pr:0, wp:0, cost:0, min:0, stock:0, img:''};
+  const command = buildCoconutCommand(fresh, [{path:'retail/p/first', type:'set', data:product}], 'first-live-product');
+  assert.deepEqual(publicSnapshot(applyCoconutCommand(fresh, command).snapshot).retail,
+    {catalogInitialized:true, p:{first:product}, meta:{no:0}});
 });
 
 test('Coconut retail records sync independently of the previous coconut ledger', () => {
@@ -92,4 +123,5 @@ test('shop and Coconut sessions do not grant access to the other workspace', asy
   const wrongSession = await shop(new Request('https://shop.test/api/cloud?action=pos-session',{headers:{cookie:cookie(coconutLogin)}}));
   assert.equal((await wrongSession.json()).authenticated,false);
   assert.equal((await coconut(new Request('https://shop.test/api/coconut?action=snapshot',{headers:{cookie:cookie(shopLogin)}}))).status,401);
+  assert.equal((await coconut(new Request('https://shop.test/api/coconut?action=snapshot',{headers:{cookie:cookie(coconutLogin)}}))).status,409);
 });
