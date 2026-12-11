@@ -4,6 +4,7 @@ import ProductPhoto from '../components/ProductPhoto';
 import NumberPad from '../components/NumberPad';
 import MeasuredSaleDialog from '../components/MeasuredSaleDialog';
 import {deviceDraftId} from '../lib/workspace-mode';
+import {demoStorageKey} from '../lib/demo-mode';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -70,10 +71,10 @@ export default function POS({
 }) {
   const { data, branchId, mutate, notify, navigate } = usePOS();
   const preferences = useDevicePreferences();
-  const [priceMode,setPriceMode]=useState<PriceMode>(()=>{try{return localStorage.getItem('retail-price-mode')==='wholesale'?'wholesale':'retail';}catch{return 'retail';}});
+  const [priceMode,setPriceMode]=useState<PriceMode>(()=>{try{return localStorage.getItem(demoStorageKey('retail-price-mode'))==='wholesale'?'wholesale':'retail';}catch{return 'retail';}});
   const pricedMenu=useMemo(()=>data.menu.map(item=>({...item,price:salePrice(item,priceMode)})),[data.menu,priceMode]);
   const priceIndicator = usePriceModeMotion(priceMode);
-  function changePriceMode(mode:PriceMode){if(busy||activeOrder||mode===priceMode)return;setPriceMode(mode);setOrderCommand(commandId());try{localStorage.setItem('retail-price-mode',mode);}catch{}}
+  function changePriceMode(mode:PriceMode){if(busy||activeOrder||mode===priceMode)return;setPriceMode(mode);setOrderCommand(commandId());try{localStorage.setItem(demoStorageKey('retail-price-mode'),mode);}catch{}}
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("featured");
@@ -141,9 +142,9 @@ export default function POS({
         setNote(draft?.note || "");
         setDiscount(draft?.discount || 0);
         setOrderCommand(draft?.commandId || commandId());
-        const resumeId = sessionStorage.getItem("retail-resume-held");
+        const resumeId = sessionStorage.getItem(demoStorageKey("retail-resume-held"));
         if (resumeId) {
-          sessionStorage.removeItem("retail-resume-held");
+          sessionStorage.removeItem(demoStorageKey("retail-resume-held"));
           const bill = (data.heldBills || []).find(
             (item) =>
               item.id === resumeId &&
@@ -167,11 +168,11 @@ export default function POS({
               "error",
             );
         }
-        const newTable = sessionStorage.getItem("retail-new-table");
+        const newTable = sessionStorage.getItem(demoStorageKey("retail-new-table"));
         if (newTable) {
           setType("dine-in");
           setTableId(newTable);
-          sessionStorage.removeItem("retail-new-table");
+          sessionStorage.removeItem(demoStorageKey("retail-new-table"));
         }
         // Apply input received while IndexedDB was opening after the saved draft.
         // A quick scanner burst must survive the asynchronous draft restore.

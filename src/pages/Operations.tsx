@@ -1,6 +1,7 @@
 import {receiptMarkup, receiptPrintLines} from '../../shared/receipt';
 import {receiptLayoutCss, receiptStyles} from '../../shared/receipt-styles';
 import {printPeripheralText} from '../lib/peripherals';
+import {demoMode} from '../lib/demo-mode';
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -1010,7 +1011,7 @@ export function Receipt({
     setPrinting(true);
     try {
       const lines = receiptPrintLines(order, branch, settings, dimensions);
-      if (!lines || !await printPeripheralText(branch.id, lines)) {
+      if (demoMode || !lines || !await printPeripheralText(branch.id, lines)) {
         await document.fonts?.ready;
         window.print();
       }
@@ -1031,7 +1032,7 @@ export function Receipt({
     return () => window.removeEventListener('retail:print-receipt', listener);
   });
   // Shared receipt markup escapes every interpolated label and saved text value.
-  const receiptHtml = {__html: receiptMarkup(order, branch, settings, {})};
+  const receiptHtml = {__html: receiptMarkup(order, branch, settings, {demo:demoMode})};
   return (
     <>
       <style>{receiptStyles + receiptLayoutCss(dimensions)}</style>

@@ -3,6 +3,7 @@ import {
   retailSaleTotals as sT,
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
+import {demoStorageKey} from "../lib/demo-mode";
 
 const $ = (s) => document.querySelector(s),
   V = (i) => $("#" + i).value,
@@ -149,7 +150,7 @@ function theme() {
       : matchMedia("(prefers-color-scheme:dark)").matches;
   r.dataset.theme = d ? "light" : "dark";
   try {
-    localStorage.setItem("pol-theme", r.dataset.theme);
+    localStorage.setItem(demoStorageKey("pol-theme"), r.dataset.theme);
   } catch (e) {}
   renderThemeButton();
 }
@@ -1939,7 +1940,7 @@ const AU = {
   c: null,
   on: (() => {
     try {
-      return localStorage.getItem("pol-snd") !== "0";
+      return localStorage.getItem(demoStorageKey("pol-snd")) !== "0";
     } catch (e) {
       return true;
     }
@@ -2049,7 +2050,7 @@ const snd = {
 function toggleSnd() {
   AU.on = !AU.on;
   try {
-    localStorage.setItem("pol-snd", AU.on ? "1" : "0");
+    localStorage.setItem(demoStorageKey("pol-snd"), AU.on ? "1" : "0");
   } catch (e) {}
   renderSoundButton();
   if (AU.on) snd.soft();

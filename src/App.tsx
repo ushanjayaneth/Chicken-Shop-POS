@@ -54,6 +54,8 @@ import {getLocalWorkspaceInfo,type LocalWorkspaceInfo} from './lib/local/core';
 import {syncLocalProductPhotos} from './lib/media';
 import {flushBeforeAppUpdate} from './lib/update-safety';
 import {openSharedCloudWorkspace,sharedCloudSource,subscribeSharedCloudSource} from './lib/cloud-shared';
+import {demoMode,demoStorageKey,shopDemoUrl,coconutDemoUrl} from './lib/demo-mode';
+import {openShopDemo} from './lib/local/seed';
 import {cloudRequest,openAutomaticCloudWorkspace,syncDeviceCloud} from './lib/cloud-sync';
 import {authorizeOfflinePIN,authorizeOfflineSession,clearOfflineSession,getOfflineStatus,hasOfflinePIN,offlineSession,offlineSignIn} from './lib/cloud-offline';
 import {cloudPOSUser,cloudRuntimeApi,retryCloudConnection} from './lib/cloud-runtime';
@@ -71,9 +73,9 @@ const InitialDeviceRestore = lazy(() => import('./components/DeviceSetup').then(
 
 // Optional UI preferences must never block access to committed business records.
 const uiStorage = {
-  getItem(key: string) {try {return localStorage.getItem(key);} catch {return null;}},
-  setItem(key: string, value: string) {try {localStorage.setItem(key, value);} catch {/* The device database remains authoritative. */}},
-  removeItem(key: string) {try {localStorage.removeItem(key);} catch {/* An unavailable preference store does not invalidate a session. */}},
+  getItem(key: string) {try {return localStorage.getItem(demoStorageKey(key));} catch {return null;}},
+  setItem(key: string, value: string) {try {localStorage.setItem(demoStorageKey(key), value);} catch {/* The device database remains authoritative. */}},
+  removeItem(key: string) {try {localStorage.removeItem(demoStorageKey(key));} catch {/* An unavailable preference store does not invalidate a session. */}},
 };
 
 const navigation = [
@@ -195,7 +197,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
         >
           <div className="login-links">
             <a className="button button-ghost workspace-switch" href="/coconut.html"><Leaf size={15}/> Coconut workspace</a>
-            <a className="button button-ghost workspace-switch" href="/demo.html">Open demo</a>
+            <a className="button button-ghost workspace-switch" href={shopDemoUrl}>Open demo</a>
             <InstallAppButton className="button button-ghost" />
           </div>
           <div className="login-lock">
@@ -301,7 +303,7 @@ function WorkspaceApp() {
   const [branchId, setBranchId] = useState(
     () => uiStorage.getItem("retail-branch") || "b1",
   );
-  useEffect(()=>{if(!user)return;return startPeripheralConnections(branchId);},[branchId,user?.id]);
+  useEffect(()=>{if(!user||demoMode)return;return startPeripheralConnections(branchId);},[branchId,user?.id]);
   // Restaurant-only links from copied bookmarks never render in the retail template.
   const page: Page = ["tables","kitchen","production"].includes(route.page) ? "pos" : route.page;
   const navigationFeedback = useNavigationFeedback(user && data?.branch.id === branchId ? page : null);
@@ -309,7 +311,7 @@ function WorkspaceApp() {
   const [loadError, setLoadError] = useState("");
   const [hubOnline, setHubOnline] = useState(true);
   useEffect(()=>{
-    if(!deviceMode)return;
+    if(!deviceMode||demoMode)return;
     let timer:ReturnType<typeof setTimeout>|undefined;
     const upload=()=>{if(navigator.onLine!==false){void syncDeviceCloud().catch(()=>{});}};
     const change=()=>{clearTimeout(timer);timer=setTimeout(upload,1000);};
@@ -499,6 +501,7 @@ function WorkspaceApp() {
     setStarting(true);setUser(null);setData(null);setLoadError('');
     setBranchId(uiStorage.getItem(sharedCloudSource()?`retail-cloud-branch:${sharedCloudSource()}`:deviceMode?'retail-device-branch':'retail-branch')||'b1');
     void (async()=>{
+      if(demoMode)return openShopDemo();
       void requestDevicePersistence().catch(()=>{});
       if(sharedCloudSource())return api<{user:User|null}>('/session');
       const info=await getLocalWorkspaceInfo().catch(()=>null);
@@ -514,8 +517,9 @@ function WorkspaceApp() {
         if (result.user)
           uiStorage.setItem(deviceMode?'retail-device-last-user':'retail-last-user', JSON.stringify(result.user));
       })
-      .catch(() => {
+      .catch((error) => {
         if(!active)return;
+        if(demoMode){setLoadError((error as Error).message);return;}
         try {
           const saved = !deviceMode&&!sharedCloudSource()&&uiStorage.getItem("retail-last-user");
           if (saved) setUser(JSON.parse(saved));
@@ -591,7 +595,7 @@ function WorkspaceApp() {
       let timer:ReturnType<typeof setTimeout>|undefined;
       const changed=()=>{if(localWrites.current)return;clearTimeout(timer);timer=setTimeout(()=>void refresh(),60);};
       const visible=()=>{if(document.visibilityState==='visible')changed();};
-      const channel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('retail-pos-device-changes'):null;
+      const channel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel(demoStorageKey('retail-pos-device-changes')):null;
       if(channel)channel.onmessage=changed;
       window.addEventListener('local-workspace-change',changed);window.addEventListener('focus',changed);document.addEventListener('visibilitychange',visible);
       return()=>{clearTimeout(timer);channel?.close();window.removeEventListener('local-workspace-change',changed);window.removeEventListener('focus',changed);document.removeEventListener('visibilitychange',visible);};
@@ -665,6 +669,7 @@ function WorkspaceApp() {
     return()=>window.removeEventListener('keydown',handler);
   },[user,page,preferences.shortcuts,receiptId,back,routeTo,notify,adminLocked]);
   async function logout() {
+    if(demoMode){location.assign('/');return;}
     try {
       await api("/logout", {});
     } catch {}
@@ -683,6 +688,7 @@ function WorkspaceApp() {
     setStarting(false);
   }
   if (starting) return <OpeningStatus label="Opening workspace…"/>;
+  if (!user&&demoMode) return <div className="boot-error panel"><h2>Demo unavailable</h2><p role="alert">{loadError}</p><a href="/">Back to live Shop POS</a></div>;
   if (!user&&sharedCloudSource())return <CloudPOSEntry source={sharedCloudSource()!}/>;
   if (!user) return <><Login onLogin={onLogin} onSetup={()=>setDeviceSetup(true)} onRestore={()=>setDeviceRestore(true)} deviceInfo={deviceInfo}/><Suspense fallback={<Spinner label="Opening device setup"/>}>{deviceSetup&&<DeviceSetup onClose={()=>setDeviceSetup(false)} onComplete={(next)=>{setDeviceSetup(false);setBranchId('b1');setUser(next);uiStorage.setItem('retail-device-last-user',JSON.stringify(next));void getLocalWorkspaceInfo().then(setDeviceInfo);}}/>}{deviceRestore&&<InitialDeviceRestore onClose={()=>setDeviceRestore(false)}/>}</Suspense></>;
   if (!data || data.branch.id !== branchId) {
@@ -766,8 +772,8 @@ function WorkspaceApp() {
             ))}
           </nav>
           <div className="sidebar-footer">
-            <InstallAppButton className="nav-item" />
-            <a className="nav-item workspace-switch" href="/coconut.html" title="Coconut workspace"><Leaf size={17}/><span>Coconut workspace</span></a>
+            {!demoMode&&<InstallAppButton className="nav-item" />}
+            <a className="nav-item workspace-switch" href={demoMode?coconutDemoUrl:'/coconut.html'} title="Coconut workspace"><Leaf size={17}/><span>{demoMode?'Coconut demo':'Coconut workspace'}</span></a>
             {sharedCloudSource()&&user.role==='owner'&&!adminLocked&&<button type="button" className="nav-item workspace-switch" title="Download previous shop records" onClick={async()=>{
               const source=sharedCloudSource(); if(!source)return;
               try {
@@ -792,8 +798,8 @@ function WorkspaceApp() {
               <button
                 className="logout-button"
                 onClick={() => void logout()}
-                title="Sign out"
-                aria-label="Sign out"
+                title={demoMode?'Exit demo':'Sign out'}
+                aria-label={demoMode?'Exit demo':'Sign out'}
               >
                 <LogOut size={15} />
               </button>
@@ -907,6 +913,7 @@ function WorkspaceApp() {
             )}
           </header>
           <div className="workspace workspace-motion">
+            {demoMode&&<div className="notice-banner"><strong>Demo</strong><span>Sample data · saved offline on this device</span><a href="/">Back to live Shop POS</a></div>}
             {sharedCloudSource()&&(data.sync.cloudOnline===false||data.sync.pending>0)&&<div className="notice-banner" role="status"><WifiOff size={16}/><span>{data.sync.cloudOnline===false?'Working offline. Bills, payments and receipts are saved on this device.':'Your saved bills are uploading.'} {data.sync.pending>0?`${data.sync.pending} saved updates waiting to sync. `:''}They upload automatically when this app can reach the cloud.{data.sync.lastError?` ${data.sync.lastError}`:''}</span></div>}
             {!hubOnline && (
               <div className="notice-banner">
@@ -923,7 +930,7 @@ function WorkspaceApp() {
             ) : page === "orders" || page === 'sales-history' ? (
               <Orders key={page} historyView={page==='sales-history'} onOpen={openOrder} onReceipt={openReceipt} />
             ) : page === 'held-bills' ? (
-              <HeldBills onResume={bill=>{sessionStorage.setItem('retail-resume-held',bill.id);routeTo('pos');}}/>
+              <HeldBills onResume={bill=>{sessionStorage.setItem(demoStorageKey('retail-resume-held'),bill.id);routeTo('pos');}}/>
             ) : page === 'products' ? (
               <Products/>
             ) : page === 'team' ? (
@@ -937,7 +944,7 @@ function WorkspaceApp() {
               </span>
               <span>
                 {chickenShop.name} <i style={{ opacity: 0.4 }}>·</i> v0.1.0
-                <a className="button button-ghost button-small workspace-switch" href="/demo.html">Open demo</a>
+                {!demoMode&&<a className="button button-ghost button-small workspace-switch" href={shopDemoUrl}>Open demo</a>}
                 {page === 'settings' && <img className="settings-forma-mark" src="/images/coconut/forma-mark.png" alt="FORMA Software" width="36" height="41" />}
               </span>
             </div>
@@ -1129,7 +1136,8 @@ function AutomaticCloudEntry(){
 export default function App(){
   const source=useSyncExternalStore(subscribeSharedCloudSource,sharedCloudSource,()=>null);
   const params=new URLSearchParams(location.search);
-  useEffect(()=>{if(params.has('local'))uiStorage.removeItem('retail-cloud-preferred-source');},[]);
+  useEffect(()=>{if(!demoMode&&params.has('local'))uiStorage.removeItem('retail-cloud-preferred-source');},[]);
+  if(demoMode)return <NavigationProvider><WorkspaceApp/></NavigationProvider>;
   if(source)return <CloudPOSEntry key={source} source={source}/>;
   const cloudEnabled = import.meta.env.VITE_ENABLE_CLOUD !== "false";
   return params.has('local')||!cloudEnabled?<NavigationProvider><WorkspaceApp/></NavigationProvider>:<AutomaticCloudEntry/>;

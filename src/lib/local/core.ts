@@ -11,6 +11,7 @@ import {handleStaff} from './staff.js';
 import {handleMedia} from './media.js';
 import {LocalError, localStorageError, now, requireLocal, scopeLocal, sha256, stable, uid, type LocalRequest} from './types.js';
 import {productStockState} from '../../../shared/stock.js';
+import {demoStorageKey} from '../demo-mode.js';
 
 export {getLocalUser, getLocalWorkspaceInfo, initializeLocalWorkspace};
 export type {LocalWorkspaceInfo} from './types.js';
@@ -19,7 +20,7 @@ const financial: Role[] = ['owner','manager','cashier','accountant'];
 const management: Role[] = ['owner','manager'];
 const stores: Role[] = ['owner','manager','storekeeper'];
 const productionRoles: Role[] = ['owner','manager','kitchen','storekeeper'];
-const changed = () => {if (typeof window !== 'undefined') {window.dispatchEvent(new CustomEvent('local-workspace-change'));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('retail-pos-device-changes');channel.postMessage({changed:true});channel.close();}}};
+const changed = () => {if (typeof window !== 'undefined') {window.dispatchEvent(new CustomEvent('local-workspace-change'));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel(demoStorageKey('retail-pos-device-changes'));channel.postMessage({changed:true});channel.close();}}};
 
 function publicOrder(user: User, order: Order): Order {
   const lines=['owner','manager','accountant'].includes(user.role)?order.lines:order.lines.map(({unitCost:_,costBasis:__,...line})=>line);

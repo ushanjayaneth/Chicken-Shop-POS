@@ -3,6 +3,7 @@ import {localDb,type LocalDatabase,type LocalChange} from './local/db';
 import {getLocalUser} from './local/auth';
 import {getLocalWorkspaceInfo} from './local/seed';
 import {observeAdminResponse,lockAdmin} from './admin-access';
+import {demoMode} from './demo-mode';
 
 const key='cloudMonitor:connection',leaseKey='cloudMonitor:lease';
 const kinds=new Set<string>(CLOUD_MONITOR_KINDS);
@@ -24,6 +25,7 @@ let signedOut=false;
 /** A late session/refresh response must not restore a cookie after Sign out. */
 export function endCloudSession(){lockAdmin();signedOut=true;activeRequests.abort();activeRequests=new AbortController();}
 export async function cloudRequest<T>(action:string,body?:unknown,options:RequestInit={}):Promise<T>{
+  if(demoMode)throw new Error('Cloud connections are unavailable in demo mode.');
   const operation=action.split('&')[0];
   if(signedOut&&!['status','pos-login','login','pos-logout','logout'].includes(operation))throw Object.assign(new Error('Enter your staff PIN to open this workspace.'),{status:401,code:'UNAUTHENTICATED'});
   let response:Response;
@@ -69,6 +71,7 @@ async function ownerSessionPair(deviceName:string,options:Options={},replaceObso
   await db.metadata.put({key,value:connection});changed();return (await getCloudSyncState(db))!;
 }
 async function cloudRequestWith(request:typeof fetch,action:string,body?:unknown):Promise<unknown>{
+  if(demoMode)throw new Error('Cloud connections are unavailable in demo mode.');
   const response=await request(`/api/cloud?action=${action}`,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
   const value=await response.json();
   if(!response.ok)throw Object.assign(new Error(value.error??'Cloud connection failed.'),{status:response.status,code:value.code});
@@ -141,6 +144,7 @@ export async function disconnectDeviceCloud(options:Options={}){
   await db.metadata.delete(key);changed();
 }
 export async function syncDeviceCloud(options:Options={}):Promise<CloudSyncState|null>{
+  if(demoMode)return null;
   const db=options.db??localDb,request=options.fetch??fetch;
   // An unpaired device never receives a write grant from a background sync.
   if(!await db.metadata.get(key))return null;

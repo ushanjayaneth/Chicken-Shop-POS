@@ -14,7 +14,7 @@ The Coconut Retail Workspace includes sales and returns, held bills, product pho
 
 The live Shop and Coconut workspaces start with empty business records after the reset. Each workspace keeps its PIN. Old device queues belong to the previous workspace and cannot upload to the new one.
 
-Use **Open demo** to practice with sample stock in either workspace without a PIN. Demo sales and totals use a separate browser database and never sync to Firebase.
+Use **Open demo** to open the same Shop or Coconut interface with sample stock and no PIN. Each demo uses its own browser database, drafts, and preferences. Demo mode disables cloud connections and live backup imports.
 
 ## Run locally
 

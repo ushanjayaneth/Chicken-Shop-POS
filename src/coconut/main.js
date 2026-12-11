@@ -5,10 +5,13 @@ import { registerSW } from "virtual:pwa-register";
 import {
   applyCoconutCommand,
   buildCoconutCommand,
+  coconutSnapshot,
   ledgerCollections,
+  publicSnapshot,
 } from "../../shared/coconut/workspace.mjs";
 import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
 import {coconutGeneration} from "../../shared/chicken-live-generation";
+import {demoMode,demoCoconutDbName,shopDemoUrl} from "../lib/demo-mode";
 import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
 import {
   installInstructions,
@@ -20,7 +23,7 @@ import { refreshRetail, renderRetail } from "./retail.js";
 import "./workspace.css";
 import "./login.css";
 
-const db = new Dexie("chicken-house-coconut-" + coconutGeneration);
+const db = new Dexie(demoMode ? demoCoconutDbName : "chicken-house-coconut-" + coconutGeneration);
 db.version(1).stores({ workspace: "" });
 const load = () => db.workspace.get("current");
 const put = (state) => db.workspace.put(state, "current");
@@ -78,6 +81,7 @@ function hideLogin() {
 }
 
 async function cloud(action, body) {
+  if (demoMode) throw new Error("Cloud connections are unavailable in demo mode.");
   const response = await fetch("/api/coconut?" + new URLSearchParams({action, generation:coconutGeneration}), {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
@@ -152,7 +156,7 @@ async function persistRetail(before, after) {
       crypto.randomUUID(),
     );
     const next = applyCoconutCommand(snapshot, command).snapshot;
-    await put({
+    await put(demoMode ? {...state,snapshot:next,pending:[]} : {
       ...state,
       pending: [...state.pending, command],
       optimistic: next,
@@ -244,6 +248,7 @@ async function sync() {
 }
 
 function requestSync() {
+  if (demoMode) return;
   refreshRequested = true;
   if (syncing) return syncing;
   const run = async () => {
@@ -352,6 +357,35 @@ async function logIn(event) {
 }
 
 async function boot() {
+  if (demoMode) {
+    try {
+      const state = await transact(async () => {
+        const saved = await load();
+        if (saved?.snapshot) return saved;
+        const snapshot = structuredClone(publicSnapshot(coconutSnapshot({}, {
+          shopName:"Mr. Chicken House · Demo", currency:"Rs.",
+        })));
+        for (const [index, product] of Object.values(snapshot.retail.p).entries()) {
+          product.stock = 12 + 3 * index;
+          product.cost = 60 + 15 * index;
+          product.pr = 110 + 25 * index;
+        }
+        const initial = {snapshot,pending:[],trusted:true};
+        await put(initial);
+        return initial;
+      });
+      await openWorkspace(state);
+      el("ccRefresh").hidden = true;
+      el("ccDemoLink").hidden = true;
+      el("ccShopLink").href = shopDemoUrl;
+      el("ccShopLink").textContent = "Shop demo";
+      signOut.textContent = "Exit demo";
+      setStatus("offline","Demo · Sample data saved offline on this device");
+    } catch {
+      gateStatus.textContent = "Demo storage is unavailable on this device.";
+    }
+    return;
+  }
   try {
     const state = await load();
     if (state?.trusted && state.snapshot) return await openWorkspace(state);
@@ -432,6 +466,7 @@ pendingExport.addEventListener("click", async () => {
 });
 
 signOut.addEventListener("click", async () => {
+  if (demoMode) { location.assign("/coconut.html"); return; }
   signOut.disabled = true;
   signedIn = false;
   workspace.hidden = true;
@@ -451,7 +486,7 @@ signOut.addEventListener("click", async () => {
 });
 
 if ("BroadcastChannel" in window) {
-  channel = new BroadcastChannel("chicken-coconut-retail-" + coconutGeneration);
+  channel = new BroadcastChannel(demoMode ? demoCoconutDbName : "chicken-coconut-retail-" + coconutGeneration);
   channel.onmessage = async (event) => {
     if (!signedIn) return;
     if (event.data === "signed-out") {

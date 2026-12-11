@@ -13,6 +13,7 @@ import {handleStaff} from './local/staff';
 import {handleMedia} from './local/media';
 import {LocalError, localStorageError, now, requireLocal, sha256, stable, uid, type LocalRequest} from './local/types';
 import {adminGrant,requireAdmin} from './admin-access';
+import {demoMode} from './demo-mode';
 import {isAdminOperation} from '../../shared/admin-access';
 
 /** A separate replica for each cloud business. It never opens the original
@@ -457,6 +458,7 @@ export class CloudOfflineReplica {
 }
 
 export function getCloudOfflineReplica(sourceId: string): CloudOfflineReplica {
+  if (demoMode) throw new Error('Live cloud storage is unavailable in demo mode.');
   let replica = databases.get(sourceId);
   if (!replica) {replica = new CloudOfflineReplica(sourceId); databases.set(sourceId, replica);}
   return replica;

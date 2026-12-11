@@ -2,6 +2,7 @@ import { chickenBranch, chickenShop } from "../../shared/chicken-shop";
 import { getReceiptDimensions, receiptMarkup } from "../../shared/receipt";
 import { receiptLayoutCss, receiptStyles } from "../../shared/receipt-styles";
 import { getDevicePreferences, keyboardCombination } from "../lib/preferences";
+import {demoMode} from "../lib/demo-mode";
 
 const dialog = document.querySelector("#ccReceipt");
 const preview = document.querySelector("#ccReceiptPreview");
@@ -59,6 +60,7 @@ export function showCoconutReceipt(sale, customer, autoPrint, onPrintClosed) {
   styles.textContent =
     receiptStyles + receiptLayoutCss(getReceiptDimensions(settings));
   const markup = receiptMarkup(order, chickenBranch, settings, {
+    demo:demoMode,
     orderDetail: customer ? ["Customer", customer] : undefined,
   });
   preview.innerHTML = markup;

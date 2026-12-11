@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import type {Snapshot} from '../../shared/types';
 import {isAdminCommit,type AdminAccessConfiguration as Configuration,type SealedAdminAccess} from '../../shared/admin-access';
+import {demoMode} from './demo-mode';
 interface Access {enabled:boolean;unlocked:boolean}
 const configurations=new Map<string,Configuration>();
 const grants=new Map<string,string>();
@@ -10,7 +11,7 @@ const key='adminAccess:configuration';
 const disabled:Access={enabled:false,unlocked:true};
 const preference=(sourceId:string)=>`retail-admin-enabled:${sourceId}`;
 const browser=()=>typeof document!=='undefined';
-const currentSource=()=>typeof location==='undefined'?null:new URLSearchParams(location.search).get('shared');
+const currentSource=()=>demoMode||typeof location==='undefined'?null:new URLSearchParams(location.search).get('shared');
 function savedFlag(sourceId:string){
   try{const value=localStorage.getItem(preference(sourceId))??localStorage.getItem('retail-admin-enabled');return value===null?browser():value==='1';}catch{return browser();}
 }

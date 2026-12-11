@@ -1,15 +1,17 @@
 import {cloudRuntimeApi} from './cloud-runtime';
+import {demoMode} from './demo-mode';
 
 const sourceChanged='cloud-workspace-open';
 
 export function sharedCloudSource():string|null {
-  if(typeof location==='undefined')return null;
+  if(demoMode||typeof location==='undefined')return null;
   const value=new URLSearchParams(location.search).get('shared');
   return value&&/^[A-Za-z0-9_-]{1,160}$/.test(value)?value:null;
 }
 /** Enter an already verified shop without downloading and evaluating the app
  * a second time. App observes the URL change before mounting its workspace. */
 export function openSharedCloudWorkspace(sourceId:string):void {
+  if(demoMode)throw new Error('Cloud connections are unavailable in demo mode.');
   if(!/^[A-Za-z0-9_-]{1,160}$/.test(sourceId))throw new Error('Invalid cloud workspace.');
   const url=new URL(location.href);
   url.searchParams.delete('local');url.searchParams.set('shared',sourceId);

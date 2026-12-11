@@ -5,7 +5,14 @@ import { readFileSync } from 'node:fs';
 
 const openingTemplate = new URL('./src/forma-opening.html', import.meta.url);
 const openingTheme = `try {
-  const theme = localStorage.getItem('pol-theme');
+  const demo = new URLSearchParams(location.search).get('demo') === '1';
+  if (demo) {
+    const policy = document.createElement('meta');
+    policy.httpEquiv = 'Content-Security-Policy';
+    policy.content = "connect-src 'none'; form-action 'none'; img-src 'self' data: blob:";
+    document.head.append(policy);
+  }
+  const theme = localStorage.getItem(demo ? 'chicken-demo:pol-theme' : 'pol-theme');
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 } catch {}`;
 
@@ -40,6 +47,7 @@ export default defineConfig({
     },
     workbox: {
       clientsClaim:true,
+      ignoreURLParametersMatching:[/^utm_/, /^fbclid$/, /^demo$/],
       // Keep the shell, feature chunks and bundled product photos available on a cold start.
       globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}',
         'assets/plus-jakarta-sans-latin-*.woff2', 'assets/noto-sans-sinhala-sinhala-600-normal-*.woff2'],

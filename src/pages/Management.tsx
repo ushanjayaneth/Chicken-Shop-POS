@@ -7,6 +7,7 @@ import WastageLog from '../components/WastageLog';
 import {SupplierAccounts,ExpiryAlerts} from '../components/RetailAccounts';
 import {apiResponse} from '../lib/api';
 import {isDeviceWorkspace} from '../lib/workspace-mode';
+import {demoMode} from '../lib/demo-mode';
 import {sharedCloudSource} from '../lib/cloud-shared';
 import {
   useEffect,
@@ -2733,7 +2734,7 @@ export default function Management({ page }: { page: Page }) {
               </div>
             </section>
           </div>
-          {!sharedCloudSource()&&<aside className="settings-aside">
+          {!demoMode&&!sharedCloudSource()&&<aside className="settings-aside">
             <section className="panel settings-sync">
               <div className="settings-sync-symbol">
                 <ShieldCheck size={28} />

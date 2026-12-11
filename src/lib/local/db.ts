@@ -1,4 +1,5 @@
 import Dexie, {type Table} from 'dexie';
+import {demoMode,demoShopDbName} from '../demo-mode.js';
 
 export interface LocalRecord {
   kind: string;
@@ -53,7 +54,7 @@ export class LocalDatabase extends Dexie {
   }
 }
 
-export const localDb = new LocalDatabase();
+export const localDb = new LocalDatabase(demoMode ? demoShopDbName : undefined);
 
 /** All business writes are made by core.ts inside one IndexedDB transaction. */
 export class LocalStore {

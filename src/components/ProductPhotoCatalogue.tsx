@@ -3,6 +3,7 @@ import {Search, X} from 'lucide-react';
 import {bundledCatalogPhotos, catalogImageUrl, googlePhotoSearchUrl, matchingCatalogPhotos, photoBarcode, photoCatalogs, photoQuery, type CatalogPhoto} from '../../shared/product-photo-catalog';
 import {mediaIdFromReference} from '../../shared/media';
 import {usePOS} from '../lib/context';
+import {demoMode} from '../lib/demo-mode';
 import {useBackLayer} from '../lib/navigation';
 import ProductPhoto from './ProductPhoto';
 
@@ -37,6 +38,7 @@ export default function ProductPhotoCatalogue({name, barcode, onChoose, onClose}
     const code = photoBarcode(search.barcode);
     setRemote([]);
     setOnlineMessage('');
+    if(demoMode)return;
     if (query.length < 2 && !code) return;
     if (navigator.onLine === false) {
       setOnlineMessage('Online catalogues are available when you reconnect.');

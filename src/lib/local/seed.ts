@@ -3,6 +3,7 @@ import type {Branch, Category, InventoryItem, MenuItem, Settings, Shift, StaffMe
 import {localDb, LocalStore, type LocalDatabase} from './db.js';
 import {createLocalCredential, loginLocal, prepareLocalSession, publicLocalUser, rememberLocalSession} from './auth.js';
 import {localStorageError, now, requireLocal, uid, type LocalWorkspaceInfo} from './types.js';
+import {demoMode,demoShopDbName} from '../demo-mode.js';
 
 export interface InitializeLocalWorkspaceInput {businessName: string; ownerName: string; pin: string; demo?: boolean}
 export const localReceiptDefaults = {receiptPaperWidthMm: 80, receiptContentWidthMm: 72, receiptMarginMm: 2, receiptOffsetMm: 0, receiptFontSize: 10};
@@ -49,18 +50,28 @@ const demoMenu = (): MenuItem[] => sampleProducts.map((row,index)=>({
 
 export async function initializeLocalWorkspace(input: InitializeLocalWorkspaceInput, db: LocalDatabase = localDb): Promise<{user: User; workspace: LocalWorkspaceInfo}> {
   try {
+  const pinlessDemo = db.name === demoShopDbName;
+  requireLocal(!pinlessDemo || input.demo === true, 'Only sample data can be set up in the demo.');
   const existing = await getLocalWorkspaceInfo(db);
-  if (existing) return {user: await loginLocal(input.pin, undefined, db), workspace: existing};
+  if (existing) {
+    if (!pinlessDemo) return {user: await loginLocal(input.pin, undefined, db), workspace: existing};
+    const owner = await new LocalStore(db).get<StaffMember>('staff','staff-owner');
+    requireLocal(existing.demo && owner?.active, 'The demo workspace is unavailable.');
+    const session = await prepareLocalSession(owner!.id);
+    await db.sessions.put(session.session);
+    rememberLocalSession(db, session.sessionToken);
+    return {user: publicLocalUser(owner!), workspace: existing};
+  }
   const businessName = input.businessName?.trim();
   const ownerName = input.ownerName?.trim();
   const demo = input.demo === true;
   requireLocal(typeof businessName === 'string' && businessName.length >= 2 && businessName.length <= 100, 'Enter a business name containing 2 to 100 characters.');
   requireLocal(typeof ownerName === 'string' && ownerName.length >= 2 && ownerName.length <= 100, 'Enter an owner name containing 2 to 100 characters.');
-  requireLocal(typeof input.pin === 'string' && (demo ? /^\d{4,12}$/ : /^\d{6,12}$/).test(input.pin), demo ? 'Use a demo PIN containing 4 to 12 digits.' : 'Choose a private owner PIN containing 6 to 12 digits.');
+  requireLocal(pinlessDemo || typeof input.pin === 'string' && (demo ? /^\d{4,12}$/ : /^\d{6,12}$/).test(input.pin), demo ? 'Use a demo PIN containing 4 to 12 digits.' : 'Choose a private owner PIN containing 6 to 12 digits.');
   const createdAt = now();
   const workspace: LocalWorkspaceInfo = {version: 1, workspaceId: uid('workspace'), deviceId: uid('device'), businessName, demo, createdAt};
   const owner: StaffMember = {id:'staff-owner',name:ownerName,role:'owner',branchId:null,initials:ownerName.split(/\s+/).slice(0,2).map(word=>word[0]).join('').toUpperCase(),active:true,phone:'',lastActive:createdAt};
-  const credential = await createLocalCredential(owner.id, input.pin);
+  const credential = pinlessDemo ? undefined : await createLocalCredential(owner.id, input.pin);
   const authenticated = await prepareLocalSession(owner.id);
   await db.transaction('rw', db.tables, async () => {
     requireLocal(!await getLocalWorkspaceInfo(db), 'This device was just set up in another tab. Sign in to continue.', 409, 'ALREADY_INITIALIZED');
@@ -85,7 +96,7 @@ export async function initializeLocalWorkspace(input: InitializeLocalWorkspaceIn
       await store.put('customer', {id:'c1',name:'Sample customer',phone:'',email:'',visits:0,spent:0,balance:0,points:0,createdAt});
       await store.put<Shift>('shift', {id:'b1-shift-demo',branchId:'b1',openedBy:owner.id,openedAt:createdAt,openingFloat:0,status:'open',closedAt:null,countedCash:null,expectedCash:0,variance:null});
     }
-    await db.credentials.put(credential);
+    if (credential) await db.credentials.put(credential);
     await db.sessions.put(authenticated.session);
     // This marker commits with every record and credential. A failed or full
     // database must never leave a misleading "setup complete" flag behind.
@@ -95,4 +106,13 @@ export async function initializeLocalWorkspace(input: InitializeLocalWorkspaceIn
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('local-workspace-change'));
   return {user: publicLocalUser(owner), workspace};
   } catch (error) {throw localStorageError(error);}
+}
+
+let demoOpening: ReturnType<typeof initializeLocalWorkspace> | undefined;
+export function openShopDemo() {
+  requireLocal(demoMode && localDb.name === demoShopDbName, 'Open the demo from the demo link.', 403);
+  const start = () => initializeLocalWorkspace({businessName:'Mr. Chicken House · Demo',ownerName:'Demo operator',pin:'',demo:true});
+  const lockedStart = async () => navigator.locks ? await navigator.locks.request(demoShopDbName, start) : start();
+  return demoOpening ??= lockedStart()
+    .catch(error => { demoOpening = undefined; throw error; });
 }

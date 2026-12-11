@@ -5,6 +5,7 @@ import {commandId} from './format';
 import {localDb} from './local/db';
 import {isDeviceWorkspace} from './workspace-mode';
 import {sameMedia, type MediaRecord} from '../../shared/media';
+import {demoMode} from './demo-mode';
 
 const pendingFiles = new WeakMap<File, Promise<MediaInput & {commandId: string}>>();
 // Base64 adds one third to the file size. This leaves room for the immutable
@@ -74,6 +75,7 @@ let uploadJob: Promise<PhotoUploadStatus> | null = null;
 let retryAfter = 0;
 /** Copies photos to an authenticated same-origin backend; it never changes or deletes local records. */
 export function syncLocalProductPhotos(options: {explicit?: boolean} = {}): Promise<PhotoUploadStatus> {
+  if (demoMode) return Promise.resolve({connected:false,uploaded:0,pending:0});
   if (uploadJob) return uploadJob;
   uploadJob = (async () => {
     if (!isDeviceWorkspace() || typeof window === 'undefined') return {connected: false, uploaded: 0, pending: 0};

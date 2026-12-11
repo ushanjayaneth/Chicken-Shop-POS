@@ -3,6 +3,7 @@ import {sharedCloudSource,sharedCloudApi} from './cloud-shared';
 import {adminAccess,cashierSnapshot,requireAdmin} from './admin-access';
 import {isAdminOperation,redactAdminResult} from '../../shared/admin-access';
 import type {Snapshot} from '../../shared/types';
+import {demoMode} from './demo-mode';
 
 export class ApiError extends Error {
   constructor(message: string, public status = 0, public code?: string) { super(message); this.name = 'ApiError'; }
@@ -24,6 +25,7 @@ export async function api<T>(path: string, body?: unknown, method?: string): Pro
   return hubApi<T>(path,body,method);
 }
 export async function hubApi<T>(path:string,body?:unknown,method?:string):Promise<T>{
+  if(demoMode)throw new ApiError('Branch hub connections are unavailable in demo mode.',403);
   const url = path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
   let response: Response;
   try {

@@ -7,6 +7,7 @@ import {localDb, type LocalDatabase, type LocalRecord} from './db';
 import {forgetLocalSession, getLocalUser, localSessionHash} from './auth';
 import {localStorageError, uid} from './types';
 import {staffRecordSchemas} from '../../../shared/staff-schema';
+import {demoShopDbName} from '../demo-mode';
 
 const id = z.string().min(1).max(200);
 const timestamp = z.iso.datetime();
@@ -250,6 +251,7 @@ export async function recoverRestoredDrafts(db:LocalDatabase=localDb):Promise<{r
 
 /** Replace existing data only after decryption, validation and explicit UI confirmation. */
 export async function restoreDeviceBackup(input:BackupPayload,db:LocalDatabase=localDb):Promise<{draftRecoveryPending:boolean}>{
+  if(db.name===demoShopDbName)throw new Error('Restoring business backups is unavailable in demo mode.');
   const value=validateDeviceBackupPayload(input);
   const tokenHash=await localSessionHash(db);
   const original=workspace.parse(value.tables.metadata.find(item=>item.key==='workspace')?.value);
