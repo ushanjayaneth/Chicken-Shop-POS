@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@fontsource-variable/inter';
 import App from './App';
+import {initializeShopTheme} from './components/ShopThemeToggle';
 import {demoMode} from './lib/demo-mode';
 import './styles/base.css';
 import './styles/pos.css';
@@ -9,6 +10,7 @@ import './styles/management.css';
 import './styles/responsive.css';
 import './styles/retail.css';
 import './styles/polish.css';
+import './styles/shop-theme.css';
 
 // The retired live source can still exist in offline storage and old bookmarks.
 // Keep that storage intact, but route the normal entry through the new PIN flow.
@@ -24,4 +26,5 @@ try {
   }
 } catch { /* Private browsing may disable storage. */ }
 
+initializeShopTheme();
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);

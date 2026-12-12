@@ -2,6 +2,7 @@ import {chickenShop} from '../shared/chicken-shop';
 import {useNavigationFeedback} from "./lib/navigation-feedback";
 import {installUiSounds, play} from "./lib/sound";
 import {SoundToggle} from "./components/SoundToggle";
+import {ShopThemeToggle} from "./components/ShopThemeToggle";
 import {PageLoading, PageReveal} from "./components/PageFeedback";
 import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -222,6 +223,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
           }}
         >
           <div className="login-links">
+            <ShopThemeToggle />
             <a className="button button-ghost workspace-switch" href="/coconut.html"><Leaf size={15}/> Coconut workspace</a>
             <a className="button button-ghost workspace-switch" href={shopDemoUrl}>Open demo</a>
             <InstallAppButton className="button button-ghost" />
@@ -878,6 +880,7 @@ function WorkspaceApp() {
               >
                 <Bell size={16} />
               </button>
+              <ShopThemeToggle iconOnly />
             </div>
             {notifications && (
               <div className="notification-popover">

@@ -492,9 +492,9 @@ function vPos() {
    .join("")}</div>
  <div class="tiles" id="tl">${gridH()}</div></div><div class="card" id="cart">${cartH()}</div></div>${
    cart.length
-     ? `<div class="cbar${NL >= 0 ? " bump" : ""}" ${action("click", () => {
+     ? `<button type="button" class="cbar${NL >= 0 ? " bump" : ""}" ${action("click", () => {
          return $("#cart").scrollIntoView({ behavior: "smooth" });
-       })}><span>${cart.length} item(s) · Rs. ${f(cart.reduce((a, l) => a + l.q * l.pr, 0) - disc)}</span><b>View order ↓</b></div>`
+       })}><span>${cart.length} item(s) · Rs. ${f(cart.reduce((a, l) => a + l.q * l.pr, 0) - disc)}</span><b>View order ↓</b></button>`
      : ""
  }`;
 }
@@ -2102,12 +2102,56 @@ function burst() {
     else cv.remove();
   })(t0);
 }
+const textSizeKey = demoStorageKey("pol-text-size");
+const minTextSize = 90, maxTextSize = 140, defaultTextSize = 100, textSizeStep = 10;
+function readTextSize() {
+  try {
+    const savedSize = Number(localStorage.getItem(textSizeKey));
+    if (savedSize >= minTextSize && savedSize <= maxTextSize && savedSize % textSizeStep === 0) return savedSize;
+  } catch { /* Use the default when browser storage is unavailable. */ }
+  return defaultTextSize;
+}
+let textSize = readTextSize();
+function applyTextSize() {
+  $("#ccWorkspace").style.setProperty("--font-scale", String(textSize / 100));
+  const slider = $("#ccTextSize");
+  if (!slider) return;
+  slider.value = String(textSize);
+  slider.setAttribute("aria-valuetext", `${textSize}%`);
+  $("#ccTextSizeValue").textContent = `${textSize}%`;
+  $("#ccTextSmaller").disabled = textSize === minTextSize;
+  $("#ccTextLarger").disabled = textSize === maxTextSize;
+}
+function setTextSize(size) {
+  textSize = Math.min(maxTextSize, Math.max(minTextSize, size));
+  try { localStorage.setItem(textSizeKey, String(textSize)); } catch { /* Keep the active size in this tab. */ }
+  applyTextSize();
+}
+window.addEventListener("storage", (event) => {
+  if (event.key !== textSizeKey && event.key !== null) return;
+  textSize = readTextSize();
+  applyTextSize();
+});
+applyTextSize();
+
 function vSettings() {
   return `<div class="card">
       <h3>Display and sound</h3>
-      <div class="seg">
+      <div class="seg coconut-display-options">
         <button class="g" type="button" id="ccThemeSetting" ${action("click", theme)}>Dark theme</button>
         <button class="g" type="button" id="ccSoundSetting" ${action("click", toggleSnd)}>Button sounds</button>
+      </div>
+      <div class="coconut-text-size">
+        <label for="ccTextSize">Text size</label>
+        <div class="coconut-text-size-controls">
+          <button class="g ib" type="button" id="ccTextSmaller" aria-label="Decrease text size" ${textSize === minTextSize ? "disabled" : ""} ${action("click", () => setTextSize(textSize - textSizeStep))}>−</button>
+          <input id="ccTextSize" type="range" min="${minTextSize}" max="${maxTextSize}" step="${textSizeStep}" value="${textSize}" aria-valuetext="${textSize}%" ${action("input", (_, input) => setTextSize(input.valueAsNumber))}>
+          <button class="g ib" type="button" id="ccTextLarger" aria-label="Increase text size" ${textSize === maxTextSize ? "disabled" : ""} ${action("click", () => setTextSize(textSize + textSizeStep))}>+</button>
+        </div>
+        <div class="coconut-text-size-actions">
+          <output id="ccTextSizeValue" for="ccTextSize">${textSize}%</output>
+          <button class="g" type="button" ${action("click", () => setTextSize(defaultTextSize))}>Reset text size</button>
+        </div>
       </div>
       <div class="settings-credit"><img src="/images/coconut/forma-mark.png" alt="FORMA Software" width="44" height="50"></div>
     </div>`;

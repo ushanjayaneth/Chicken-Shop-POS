@@ -4,7 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync } from 'node:fs';
 
 const openingTemplate = new URL('./src/forma-opening.html', import.meta.url);
-const openingTheme = `try {
+const openingTheme = (isCoconut: boolean) => `${isCoconut ? '' : "document.documentElement.dataset.theme = 'dark';"}
+try {
   const demo = new URLSearchParams(location.search).get('demo') === '1';
   if (demo) {
     const policy = document.createElement('meta');
@@ -12,7 +13,8 @@ const openingTheme = `try {
     policy.content = "connect-src 'none'; form-action 'none'; img-src 'self' data: blob:";
     document.head.append(policy);
   }
-  const theme = localStorage.getItem(demo ? 'chicken-demo:pol-theme' : 'pol-theme');
+  const themeKey = '${isCoconut ? 'pol-theme' : 'chicken-shop-theme'}';
+  const theme = localStorage.getItem(demo ? 'chicken-demo:' + themeKey : themeKey);
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 } catch {}`;
 
@@ -22,11 +24,11 @@ export default defineConfig({
     name: 'forma-opening',
     transformIndexHtml: {
       order: 'pre',
-      handler(html) {
+      handler(html, context) {
         if (!html.includes('<!-- forma-opening -->')) return;
         return {
           html: html.replace('<!-- forma-opening -->', readFileSync(openingTemplate, 'utf8')),
-          tags: [{tag:'script', children:openingTheme, injectTo:'head-prepend'}],
+          tags: [{tag:'script', children:openingTheme(context.filename.endsWith('coconut.html')), injectTo:'head-prepend'}],
         };
       },
     },
