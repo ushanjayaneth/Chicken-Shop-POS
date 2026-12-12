@@ -32,6 +32,7 @@ export default defineConfig({
     },
   }, react(), VitePWA({
     registerType: 'prompt',
+    injectRegister: false,
     includeAssets: ['icons/app-icon-192.png', 'icons/app-icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.ico'],
     manifest: {
       name: 'Mr. Chicken House POS', short_name: 'Chicken House',

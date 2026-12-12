@@ -309,6 +309,22 @@ button.gate-submit {
 .gate-install::backdrop {
   background: #081a14b8;
 }
+#ccGateUpdate {
+  margin-top: 12px;
+}
+#ccUpdateDialog h3 {
+  margin: 0 0 10px;
+}
+#ccUpdateError {
+  color: var(--ls);
+}
+.cc-update-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
 @media (max-width: 760px) {
   .workspace-gate {
     display: block;

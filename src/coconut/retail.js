@@ -88,6 +88,14 @@ export function renderRetail(state, persist) {
   draw();
 }
 
+export function retailUpdateBlocker() {
+  if (saving) return "Wait for the current save to finish, then try again.";
+  if (SO || W || ed || $("#ccReceipt[open], #ccInstallHelp[open]"))
+    return "Finish or close the open screen before updating.";
+  if (cart.length) return "Finish or hold the current bill before updating.";
+  return "";
+}
+
 export function refreshRetail(state) {
   latest = state;
   if (

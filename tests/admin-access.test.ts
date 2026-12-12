@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import 'fake-indexeddb/auto';
 import {createDecipheriv,createHmac,pbkdf2Sync,randomUUID,scryptSync} from 'node:crypto';
 import {createAdminAccess} from '../server/monitor/admin-access';
 import {createMonitorHandler} from '../server/monitor/handler';
@@ -8,6 +9,7 @@ import {MemoryMonitorStore,recordKey,type Projection} from '../server/monitor/st
 import type {SealedAdminAccess} from '../shared/admin-access';
 import type {CloudChange} from '../shared/cloud-monitor';
 import type {OfflineCloudCommit} from '../shared/offline-cloud';
+import {adminGrant,lockAdmin,unlockAdmin} from '../src/lib/admin-access';
 
 const settings={businessName:'Admin Test',tagline:'',currency:'LKR',taxRate:0,serviceChargeRate:0,receiptFooter:'',lowStockAlerts:true,autoPrint:false,language:'en',receiptPaperWidthMm:80,receiptContentWidthMm:72,receiptMarginMm:2,receiptOffsetMm:0,receiptFontSize:10};
 const configuration=():NodeJS.ProcessEnv=>({CLOUD_POS_PIN:'98765432',CLOUD_ADMIN_PIN:'0001',CLOUD_SESSION_SECRET:'s'.repeat(64)});
@@ -88,6 +90,40 @@ test('hashed admin PINs unlock sealed offline access only after correct verifica
   assert.equal(admin.configuration('shop','0002').offline,undefined);
   const offline=admin.configuration('shop','0001').offline!;assert.equal(admin.validGrant(decrypt(offline),'shop'),true);
   env.CLOUD_ADMIN_PIN_HASH='scrypt$invalid';env.CLOUD_ADMIN_PIN='0001';assert.equal(admin.validPIN('0001'),false);
+});
+
+test('a new device prepares hash-only admin access online before unlocking offline',async t=>{
+  const sourceId='admin-preparation',pin='0001',salt='cd'.repeat(32);
+  const env=configuration();
+  env.CLOUD_ADMIN_PIN_HASH=`scrypt$${salt}$${scryptSync(pin,Buffer.from(salt,'hex'),64).toString('hex')}`;
+  delete env.CLOUD_ADMIN_PIN;
+  const admin=createAdminAccess(env);
+  let online=false;
+  const original=Object.getOwnPropertyDescriptor(navigator,'onLine');
+  Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>online});
+  t.after(()=>{if(original)Object.defineProperty(navigator,'onLine',original);else Reflect.deleteProperty(navigator,'onLine');});
+  const fetch=t.mock.method(globalThis,'fetch',async (...[url,options]:Parameters<typeof globalThis.fetch>)=>{
+    assert.equal(url,'/api/cloud?action=admin-unlock');
+    const requested=JSON.parse(String(options?.body));
+    assert.equal(requested.sourceId,sourceId);
+    if(!admin.validPIN(requested.pin))return Response.json({error:'The admin PIN is incorrect.'},{status:403});
+    return Response.json({unlocked:true,adminAccess:admin.configuration(sourceId,requested.pin)});
+  });
+
+  await assert.rejects(unlockAdmin(sourceId,pin),/connect to the internet and unlock admin access/i);
+  assert.equal(fetch.mock.callCount(),0);
+  online=true;
+  await assert.rejects(unlockAdmin(sourceId,env.CLOUD_POS_PIN!),/admin PIN is incorrect/i);
+  assert.equal(adminGrant(sourceId),undefined);
+  await unlockAdmin(sourceId,pin);
+  assert.ok(admin.validGrant(adminGrant(sourceId),sourceId));
+
+  online=false;
+  lockAdmin(sourceId);
+  assert.equal(adminGrant(sourceId),undefined);
+  await unlockAdmin(sourceId,pin);
+  assert.ok(admin.validGrant(adminGrant(sourceId),sourceId));
+  assert.equal(fetch.mock.callCount(),2);
 });
 
 test('locked cashier sessions hide costs and block reports, management, price, stock and photo changes',async()=>{

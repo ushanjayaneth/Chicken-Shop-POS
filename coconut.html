@@ -42,6 +42,9 @@
         </div>
         <div id="ccTools" class="connection-tools">
           <span id="ccConnection" role="status">Opening workspace…</span>
+          <button type="button" id="ccWorkspaceUpdate" class="b" aria-haspopup="dialog" hidden>
+            Update available
+          </button>
           <button type="button" id="ccRefresh" class="g">Sync now</button>
           <button type="button" id="ccReconnect" class="g" hidden>
             Sign in to sync
@@ -179,6 +182,9 @@
             </button>
           </form>
           <p id="ccGateStatus" role="status">Connecting to the workspace…</p>
+          <button type="button" id="ccGateUpdate" class="gate-action" aria-haspopup="dialog" hidden>
+            Update available
+          </button>
         </div>
         <p class="gate-privacy">
           <svg aria-hidden="true"><use href="#ccIconShield" /></svg>Your session
@@ -194,6 +200,15 @@
       <h3 id="ccInstallTitle">Install app</h3>
       <p id="ccInstallInstructions"></p>
       <form method="dialog"><button class="b">Done</button></form>
+    </dialog>
+    <dialog id="ccUpdateDialog" class="gate-install" aria-labelledby="ccUpdateTitle" aria-describedby="ccUpdateNote">
+      <h3 id="ccUpdateTitle">Update available</h3>
+      <p id="ccUpdateNote">Update to the latest version. Saved bills and offline entries stay on this device.</p>
+      <p id="ccUpdateError" role="alert" hidden></p>
+      <form method="dialog" class="cc-update-actions">
+        <button type="submit" id="ccUpdateLater" class="g" autofocus>Later</button>
+        <button type="button" id="ccUpdateNow" class="b">Update now</button>
+      </form>
     </dialog>
     <div id="msg" role="status"></div>
     <dialog id="ccReceipt" aria-labelledby="ccReceiptTitle">

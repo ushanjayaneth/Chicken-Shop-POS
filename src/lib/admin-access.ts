@@ -8,6 +8,7 @@ const grants=new Map<string,string>();
 const states=new Map<string,Access>();
 const listeners=new Set<()=>void>();
 const key='adminAccess:configuration';
+const offlineAdminSetup='Connect to the internet and unlock admin access with the Admin PIN on this device before using it offline.';
 const disabled:Access={enabled:false,unlocked:true};
 const preference=(sourceId:string)=>`retail-admin-enabled:${sourceId}`;
 const browser=()=>typeof document!=='undefined';
@@ -72,23 +73,23 @@ export async function unlockAdmin(sourceId:string,pin:string){
   if(!/^\d{4,16}$/.test(pin))throw new Error('Enter the admin PIN.');
   await hydrateAdminAccess(sourceId);
   let config=configurations.get(sourceId),pkg=config?.offline;
-  if(!config?.enabled)return;
+  if(config?.enabled===false)return;
   if(typeof navigator!=='undefined'&&navigator.onLine!==false){
     try{
       // Refresh approval when reachable so a changed PIN cannot remain usable
       // online. A network outage still permits the prepared offline unlock.
-      const response=await fetch('/api/cloud?action=admin-unlock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId,pin}),signal:AbortSignal.timeout(2500)});
+      const response=await fetch('/api/cloud?action=admin-unlock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId,pin}),signal:AbortSignal.timeout(12000)});
       const value=await response.json() as {error?:string;adminAccess?:Configuration};
       if(!response.ok)throw Object.assign(new Error(value.error??'Unable to unlock admin access.'),{status:response.status});
       if(value.adminAccess)await configureAdminAccess(sourceId,value.adminAccess);
       config=configurations.get(sourceId);pkg=config?.offline;
+      if(config?.enabled===false)return;
     }catch(error){
       const status=(error as {status?:number}).status;
       if(status&&status<500)throw error;
-      if(!pkg||pkg.expiresAt<=Date.now())throw new Error('Connect to the internet once to prepare admin access on this device.');
     }
   }
-  if(!pkg||pkg.expiresAt<=Date.now())throw new Error('Connect to the internet once to prepare admin access on this device.');
+  if(!pkg||pkg.expiresAt<=Date.now())throw new Error(offlineAdminSetup);
   const db=await database(sourceId),throttleKey='adminAccess:attempts';
   await db.transaction('rw',db.metadata,async()=>{
     const previous=(await db.metadata.get(throttleKey))?.value as {attempts:number;until:number;version:string}|undefined;

@@ -141,6 +141,39 @@ async function restoreDraftWrites(page: Page) {
   await page.evaluate(() => (window as typeof window & {restoreDraftWrites?: () => void}).restoreDraftWrites?.());
 }
 
+for (const {workspace,path,pinLabel} of [
+  {workspace:'Shop POS',path:'/',pinLabel:'Staff PIN'},
+  {workspace:'Coconut',path:'/coconut.html',pinLabel:'Coconut PIN'},
+]) {
+  test(`${workspace} offers and applies an update from its PIN screen`, async ({page}) => {
+    const host=await staticHost();
+    try {
+      await page.route('**/api/cloud?*',route => {
+        const action=new URL(route.request().url()).searchParams.get('action');
+        return route.fulfill({json:action==='status'?{configured:true}:{authenticated:false}});
+      });
+      await page.goto(host.url+path);
+      const pin=page.getByLabel(pinLabel,{exact:true});
+      await expect(pin).toBeVisible();
+      await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
+      expect(await activeWorkerRevision(page)).toBe(1);
+
+      host.publish();
+      await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+      if (workspace==='Coconut') await page.getByRole('button',{name:'Update available',exact:true}).click();
+      else await expect(page.getByRole('status').filter({hasText:'Update available'})).toBeVisible();
+      expect(await activeWorkerRevision(page)).toBe(1);
+      const navigation=page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()});
+      await page.getByRole('button',{name:'Update now',exact:true}).click();
+      await navigation;
+      await expect(pin).toBeVisible();
+      expect(await activeWorkerRevision(page)).toBe(2);
+    } finally {
+      await close(host.server);
+    }
+  });
+}
+
 test('a real PWA update opens a centered prompt automatically and updates on one click while preserving sales, loans, PIN access and the draft', async ({page}) => {
   const host = await staticHost();
   const errors: string[] = [];

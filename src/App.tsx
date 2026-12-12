@@ -39,7 +39,7 @@ import {
   PauseCircle,
   Database,
 } from "lucide-react";
-import {applyAppUpdate, appUpdateReadyEvent, offlineShellReady, subscribeOfflineShell} from './lib/app-worker';
+import {activateWaitingAppUpdate,applyAppUpdate,checkForAppUpdate,offlineShellReady,subscribeOfflineShell,watchAppUpdates} from './lib/app-worker';
 import {InstallAppButton} from './components/InstallApp';
 import type { Page, Snapshot, User } from "../shared/types";
 import { api, ApiError } from "./lib/api";
@@ -142,7 +142,30 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [updateReady,setUpdateReady]=useState(false);
+  const [updating,setUpdating]=useState(false);
+  const [updateError,setUpdateError]=useState('');
+  useEffect(()=>{
+    const announce=()=>setUpdateReady(true);
+    return watchAppUpdates(announce,announce);
+  },[]);
+  async function updateApp() {
+    if (busy || updating) return;
+    const formOpen=()=>Boolean(document.querySelector('[role="dialog"]'));
+    setUpdateError('');
+    setUpdating(true);
+    try {
+      if(formOpen())throw new Error('Finish the open form before updating.');
+      await activateWaitingAppUpdate();
+      if(formOpen())throw new Error('Finish the open form before updating.');
+      window.location.reload();
+    } catch (error) {
+      setUpdateError((error as Error).message);
+      setUpdating(false);
+    }
+  }
   async function login(value: string) {
+    if (busy || updating) return;
     setBusy(true);
     setError("");
     try {
@@ -209,6 +232,11 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
           <div className="eyebrow">YOUR STORE, IN ORDER</div>
           <h2>{!cloudLogin&&mode==='device'&&!deviceInfo?'Make it your store.':'Welcome back.'}</h2>
           <p>{cloudLogin?'Sign in online once on a new device. Wait for Offline ready before disconnecting.':mode==='device'?'Enter your private staff PIN to open this device’s saved workspace.':'Enter your staff PIN to open your workspace.'}</p>
+          {updateReady&&<div className="device-login-option">
+            <p role="status">Update available</p>
+            <button type="button" className="button full-width" onClick={()=>void updateApp()} disabled={busy||updating}><RefreshCw size={15}/>{updating?'Updating…':'Update now'}</button>
+            {updateError&&<p className="error-message" role="alert">{updateError}</p>}
+          </div>}
           {error && (
             <div className="error-message" role="alert">
               {error}
@@ -234,7 +262,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
           </label>
           <button
             className="button button-primary login-submit"
-            disabled={busy}
+            disabled={busy||updating}
           >
             {busy ? (
               <RefreshCw size={15} className="spin" />
@@ -405,18 +433,6 @@ function WorkspaceApp() {
     setUpdateOpen(true);
     notify(message, 'error');
   }, [notify]);
-  const checkAppUpdate = useCallback(async () => {
-    if (navigator.onLine === false || !("serviceWorker" in navigator)) return;
-    try {
-      const registration = await navigator.serviceWorker.getRegistration();
-      if (!registration) return;
-      if (registration.waiting) announceUpdate(registration.waiting);
-      await registration.update();
-      if (registration.waiting) announceUpdate(registration.waiting);
-    } catch {
-      /* An unavailable update must not interrupt local sales or stored drafts. */
-    }
-  }, [announceUpdate]);
   const finishAppUpdate = useCallback(async () => {
     if (updateReloading.current) return;
     updateReloading.current = true;
@@ -435,9 +451,6 @@ function WorkspaceApp() {
   useEffect(() => {
     const serviceWorker = navigator.serviceWorker;
     if (!serviceWorker) return;
-    const checkForUpdate=()=>{
-      if(document.visibilityState==='visible')void checkAppUpdate();
-    };
     const workerActivated = () => {
       clearTimeout(updateActivationTimer.current);
       updateActivated.current = true;
@@ -451,20 +464,10 @@ function WorkspaceApp() {
       if (previousController && next !== previousController) workerActivated();
       previousController = next;
     };
-    const reportWaiting = () => {
-      void serviceWorker.getRegistration().then(registration => {
-        if (registration?.waiting) announceUpdate(registration.waiting);
-      }).catch(() => {});
-    };
-    window.addEventListener(appUpdateReadyEvent, reportWaiting);
-    reportWaiting();
-    window.addEventListener('focus',checkForUpdate);
-    window.addEventListener('online',checkForUpdate);
-    document.addEventListener('visibilitychange',checkForUpdate);
     serviceWorker.addEventListener('controllerchange',controllerChanged);
-    const timer = window.setInterval(checkForUpdate, 60 * 1000);
-    return()=>{window.clearInterval(timer);clearTimeout(updateActivationTimer.current);window.removeEventListener('focus',checkForUpdate);window.removeEventListener('online',checkForUpdate);document.removeEventListener('visibilitychange',checkForUpdate);serviceWorker.removeEventListener('controllerchange',controllerChanged);window.removeEventListener(appUpdateReadyEvent,reportWaiting);};
-  }, [checkAppUpdate,finishAppUpdate,announceUpdate]);
+    const stopWatching = watchAppUpdates(announceUpdate);
+    return()=>{stopWatching();clearTimeout(updateActivationTimer.current);serviceWorker.removeEventListener('controllerchange',controllerChanged);};
+  }, [finishAppUpdate,announceUpdate]);
   async function reloadAppUpdate() {
     if (updateReloading.current || updateRequested.current) return;
     setUpdateError('');
@@ -861,7 +864,7 @@ function WorkspaceApp() {
               </label>
               <button
                 className="icon-button refresh-button"
-                onClick={() => {const source=sharedCloudSource();if(source)retryCloudConnection(source);void refresh();void checkAppUpdate();}}
+                onClick={() => {const source=sharedCloudSource();if(source)retryCloudConnection(source);void refresh();void checkForAppUpdate();}}
                 title="Refresh workspace"
                 aria-label="Refresh workspace"
               >

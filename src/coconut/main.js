@@ -1,7 +1,7 @@
 import Dexie from "dexie";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource/noto-sans-sinhala/600.css";
-import { registerSW } from "virtual:pwa-register";
+import { activateWaitingAppUpdate, watchAppUpdates } from "../lib/app-worker";
 import {
   applyCoconutCommand,
   buildCoconutCommand,
@@ -19,7 +19,7 @@ import {
   requestAppInstall,
   subscribeToAppInstall,
 } from "../lib/app-install";
-import { refreshRetail, renderRetail } from "./retail.js";
+import { refreshRetail, renderRetail, retailUpdateBlocker } from "./retail.js";
 import "./workspace.css";
 import "./login.css";
 
@@ -27,7 +27,15 @@ const db = new Dexie(demoMode ? demoCoconutDbName : "chicken-house-coconut-" + c
 db.version(1).stores({ workspace: "" });
 const load = () => db.workspace.get("current");
 const put = (state) => db.workspace.put(state, "current");
-const transact = (task) => db.transaction("rw", db.workspace, task);
+let writing = 0;
+async function transact(task) {
+  writing++;
+  try {
+    return await db.transaction("rw", db.workspace, task);
+  } finally {
+    writing--;
+  }
+}
 const el = (id) => document.getElementById(id);
 const gate = el("ccGate");
 const gateStatus = el("ccGateStatus");
@@ -426,6 +434,54 @@ function downloadJSON(filename, data) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function prepareAppUpdates(isOpening) {
+  const buttons = [el("ccWorkspaceUpdate"), el("ccGateUpdate")];
+  const dialog = el("ccUpdateDialog");
+  const error = el("ccUpdateError");
+  const updateNow = el("ccUpdateNow");
+  const later = el("ccUpdateLater");
+  const announce = () => buttons.forEach(button => { button.hidden = false; });
+  const showError = (message) => {
+    error.textContent = message;
+    error.hidden = !message;
+  };
+  const blocker = () => {
+    if (isOpening() || loginSubmit.disabled || signOut.disabled)
+      return "Wait for the workspace to finish opening or signing out, then try again.";
+    if (writing) return "Wait for the current save to finish, then try again.";
+    if (!form.hidden && pinInput.value)
+      return "Finish signing in or clear the PIN field before updating.";
+    return retailUpdateBlocker();
+  };
+  watchAppUpdates(announce, announce);
+  for (const button of buttons) button.addEventListener("click", () => {
+    if (dialog.open) return;
+    showError("");
+    dialog.showModal();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (updateNow.disabled) event.preventDefault();
+  });
+  updateNow.addEventListener("click", async () => {
+    if (updateNow.disabled) return;
+    try {
+      showError("");
+      const before = blocker();
+      if (before) throw new Error(before);
+      updateNow.disabled = later.disabled = true;
+      updateNow.textContent = "Updating…";
+      await activateWaitingAppUpdate();
+      const after = blocker();
+      if (after) throw new Error(after);
+      location.reload();
+    } catch (issue) {
+      showError(issue.message);
+      updateNow.disabled = later.disabled = false;
+      updateNow.textContent = "Update now";
+    }
+  });
+}
+
 form.addEventListener("submit", logIn);
 pinInput.addEventListener("input", () => {
   pinInput.value = pinInput.value.replace(/\D/g, "");
@@ -482,6 +538,8 @@ signOut.addEventListener("click", async () => {
     showLogin(
       "Could not sign out of device storage. Close this tab and try again.",
     );
+  } finally {
+    signOut.disabled = false;
   }
 });
 
@@ -512,5 +570,6 @@ setInterval(() => {
   )
     void requestSync();
 }, 15000);
-if ("serviceWorker" in navigator) registerSW({ immediate: true });
-void boot();
+let opening = true;
+prepareAppUpdates(() => opening);
+void boot().finally(() => { opening = false; });
