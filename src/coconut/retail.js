@@ -5,6 +5,7 @@ import {
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
 import {demoStorageKey} from "../lib/demo-mode";
+import {googlePhotoSearchUrl} from "../../shared/product-photo-catalog";
 
 const $ = (s) => document.querySelector(s),
   V = (i) => $("#" + i).value,
@@ -910,13 +911,17 @@ function openP(id) {
       };
   draw();
 }
+let pendingProductPhoto;
+
 const modal = () => `<div class="ov" ${action("click", (event, element) => {
   if (event.target == element) {
     ed = null;
     draw();
   }
-})}><div class="md"><h3>${ed.nw ? "Add" : "Edit"} product</h3>
- <div class="row">${inp("en", "Product name", "text", ed.n)}${sel(
+})}><div class="md" role="dialog" aria-modal="true" aria-labelledby="product-editor-title"><h3 id="product-editor-title">${ed.nw ? "Add" : "Edit"} product</h3>
+ <div class="row">${inp("en", "Product name", "text", ed.n, action("input", (_, input) => {
+   $("#product-photo-search").disabled = !input.value.trim();
+ }))}${sel(
    "ec",
    "Category",
    S.cat.map((c) => [c, c]),
@@ -928,34 +933,72 @@ const modal = () => `<div class="ov" ${action("click", (event, element) => {
    ed.u,
  )}${inp("ei", "Emoji icon", "text", ed.ic)}
  ${inp("em", "Low stock alert at", "number", ed.min)}${inp("es", "Counted stock", "number", ed.stock)}</div>
- <div style="display:flex;gap:12px;align-items:center"><div class="ph" id="ph">${image(ed)}</div><div><input type="file" accept="image/*" ${action(
-   "change",
-   (_, element) => {
-     return photo(element);
-   },
- )}><button class="g" style="margin-top:6px" ${action("click", () => {
-   ed.img = "";
-   $("#ph").textContent = ed.ic;
- })}>Remove photo</button></div></div>
+ <div class="product-photo-editor">
+   <div class="ph" id="ph" role="img" aria-label="Product photo preview">${image(ed)}</div>
+   <div class="product-photo-options">
+     <input id="product-camera" type="file" accept="image/*" capture="environment" hidden ${action("change", (_, input) => photo(input))}>
+     <input id="product-photo-file" type="file" accept="image/*" hidden ${action("change", (_, input) => photo(input))}>
+     <div class="product-photo-buttons">
+       <button type="button" class="g" ${action("click", () => $("#product-camera").click())}>Take photo</button>
+       <button type="button" class="g" ${action("click", () => $("#product-photo-file").click())}>Choose photo</button>
+       <button type="button" class="g" id="product-photo-search" ${ed.n.trim() ? "" : "disabled"} ${action("click", searchProductPhotos)}>Search Sri Lanka photos</button>
+       <button type="button" class="g" ${action("click", removeProductPhoto)}>Remove photo</button>
+     </div>
+     <small id="product-photo-status" role="status"></small>
+   </div>
+ </div>
  <div class="row" style="margin-top:14px"><button class="g" ${action(
    "click",
    () => {
      ed = null;
      draw();
    },
- )}>Cancel</button><button class="b" ${action("click", () => {
+ )}>Cancel</button><button class="b" id="save-product" ${action("click", () => {
    return saveP();
  })}>Save product</button></div></div></div>`;
-function photo(input) {
+function searchProductPhotos() {
+  const name = V("en").trim();
+  if (!name) return;
+  if (navigator.onLine === false) return toast("Connect to the internet to search for photos.");
+  const url = new URL(googlePhotoSearchUrl(name));
+  url.searchParams.set("gl", "lk");
+  window.open(url.href, "_blank", "noopener,noreferrer");
+}
+function removeProductPhoto() {
+  pendingProductPhoto = undefined;
+  ed.img = "";
+  $("#ph").textContent = V("ei") || "🥥";
+  $("#product-photo-status").textContent = "";
+  $("#save-product").disabled = false;
+}
+async function photo(input) {
+  const file = input.files[0];
+  if (!file) return;
+  input.value = "";
   const product = ed;
-  shrink(input.files[0], (data) => {
-    if (ed !== product) return;
+  const request = {product};
+  pendingProductPhoto = request;
+  const status = $("#product-photo-status");
+  const saveButton = $("#save-product");
+  status.textContent = "Preparing photo…";
+  saveButton.disabled = true;
+  try {
+    const data = await shrink(file);
+    if (ed !== product || pendingProductPhoto !== request) return;
     product.img = data;
-    const preview = $("#ph");
-    if (preview) preview.innerHTML = image(product);
-  });
+    $("#ph").innerHTML = image(product);
+    status.textContent = "Photo ready to save";
+  } catch (error) {
+    if (ed === product && pendingProductPhoto === request) status.textContent = error.message;
+  } finally {
+    if (pendingProductPhoto === request) {
+      pendingProductPhoto = undefined;
+      if (ed === product) saveButton.disabled = false;
+    }
+  }
 }
 async function saveP() {
+  if (pendingProductPhoto?.product === ed) return;
   const n = V("en").trim();
   if (!n) return toast("Enter a product name");
   Object.assign(ed, {
@@ -975,34 +1018,34 @@ async function saveP() {
     draw();
   }
 }
-function shrink(file, done) {
-  if (!file) return;
-  const url = URL.createObjectURL(file),
-    photo = new Image();
-  photo.onerror = () => {
-    URL.revokeObjectURL(url);
-    toast("Could not open this photo");
-  };
-  photo.onload = () => {
-    URL.revokeObjectURL(url);
-    const canvas = document.createElement("canvas"),
-      scale = Math.min(1, 240 / Math.max(photo.width, photo.height));
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  const photo = new Image();
+  try {
+    photo.src = url;
+    await photo.decode().catch(() => {throw new Error("Could not open this photo");});
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 240 / Math.max(photo.width, photo.height));
     canvas.width = Math.max(1, Math.round(photo.width * scale));
     canvas.height = Math.max(1, Math.round(photo.height * scale));
     canvas.getContext("2d").drawImage(photo, 0, 0, canvas.width, canvas.height);
     let jpeg = canvas.toDataURL("image/jpeg", 0.8);
     if (jpeg.length > 100000) jpeg = canvas.toDataURL("image/jpeg", 0.5);
-    if (jpeg.length > 100000) return toast("This photo is too large");
-    void done(jpeg);
-  };
-  photo.src = url;
+    if (jpeg.length > 100000) throw new Error("This photo is too large");
+    return jpeg;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 function qpick(id) {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";
-  input.onchange = () =>
-    shrink(input.files[0], async (data) => {
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const data = await shrink(file);
       const product = P(id);
       if (!product) return;
       product.img = data;
@@ -1010,7 +1053,10 @@ function qpick(id) {
         draw();
         toast("Photo saved");
       }
-    });
+    } catch (error) {
+      toast(error.message);
+    }
+  };
   input.click();
 }
 /* Purchases */
