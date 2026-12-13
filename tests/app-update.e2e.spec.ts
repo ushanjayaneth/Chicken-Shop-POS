@@ -330,9 +330,14 @@ test('activating an update in another tab never reloads a busy customer save, an
     other = await context.newPage();
     other.on('pageerror', error => errors.push(error.message));
     await other.goto(host.url+'/?local=1');
-    await other.getByLabel('Staff PIN', {exact: true}).fill('98765432');
-    await other.getByRole('button', {name: 'Open workspace', exact: true}).click();
-    await expect(other.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true})).toBeVisible();
+    const pin = other.getByLabel('Staff PIN', {exact: true});
+    const product = other.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true});
+    await expect(pin.or(product)).toBeVisible();
+    if (await pin.isVisible()) {
+      await pin.fill('98765432');
+      await other.getByRole('button', {name: 'Open workspace', exact: true}).click();
+    }
+    await expect(product).toBeVisible();
     await expect.poll(() => other!.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
     host.publish();
     await page.getByRole('button', {name: 'Refresh workspace', exact: true}).click();
