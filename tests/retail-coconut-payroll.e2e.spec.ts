@@ -69,20 +69,29 @@ test('Coconut settles wages, shows payroll in Accounting, and records drawer mov
   await worker.getByRole('button', {name: 'Mark present', exact: true}).click();
   await expect(worker.locator('.big')).toHaveText('Rs. 750.50');
 
-  await worker.getByRole('button', {name: 'Pay part', exact: true}).click();
+  await openSection(page, 'Accounting');
+  const payroll = page.getByRole('region', {name: 'Staff payroll', exact: true});
+  const cashDetails = payroll.locator('.staff-cash-detail');
+  await page.getByLabel('From', {exact: true}).fill('2026-12-11');
+  await page.getByLabel('To', {exact: true}).fill('2026-12-11');
+  await expect(cashDetails).toContainText('Rs. 750.50');
+
+  await payroll.getByRole('button', {name: 'Pay part', exact: true}).click();
   await wizard.getByLabel('Amount (Rs.)', {exact: true}).fill('200.25');
   await next.click();
   await wizard.getByRole('button', {name: 'Pay now', exact: true}).click();
-  await expect(worker.locator('.big')).toHaveText('Rs. 550.25');
+  await expect(cashDetails).toContainText('Rs. 550.25');
+  await expect(cashDetails).toContainText('Rs. 1,799.75');
 
-  await worker.getByRole('button', {name: 'Settle balance', exact: true}).click();
+  await payroll.getByRole('button', {name: 'Settle balance', exact: true}).click();
   await expect(wizard.getByText('Rs. 550.25', {exact: true})).toBeVisible();
   await wizard.getByRole('button', {name: 'Pay now', exact: true}).click();
-  await expect(worker.locator('.big')).toHaveText('Rs. 0.00');
-  await expect(worker.getByRole('button', {name: 'Settle balance', exact: true})).toHaveCount(0);
+  await expect(cashDetails).toContainText('Rs. 0.00');
+  await expect(cashDetails).toContainText('Rs. 1,249.50');
+  await expect(payroll.getByRole('button', {name: 'Settle balance', exact: true})).toHaveCount(0);
 
-  await openSection(page, 'Accounting');
-  const payroll = page.getByRole('region', {name: 'Staff payroll', exact: true});
+  await page.getByLabel('From', {exact: true}).fill('2026-12-12');
+  await page.getByLabel('To', {exact: true}).fill('2026-12-12');
   await expect(payroll.getByRole('row', {name: /Coconut payroll worker/}).getByRole('cell')).toHaveText([
     'Coconut payroll worker', '750.50', '750.50', '0.00', '0.00',
   ]);
@@ -117,4 +126,15 @@ test('Coconut settles wages, shows payroll in Accounting, and records drawer mov
   const profitWithdrawal = page.getByRole('row').filter({hasText: 'Owner withdrawal'});
   await expect(profitWithdrawal).toContainText('Approved in cash book');
   await expect(profitWithdrawal).toContainText('Profit withdrawal');
+
+  await openSection(page, 'Accounting');
+  await payroll.getByRole('button', {name: 'Pay advance', exact: true}).click();
+  await wizard.getByLabel('Amount (Rs.)', {exact: true}).fill('150');
+  await next.click();
+  await wizard.getByRole('button', {name: 'Pay now', exact: true}).click();
+  await expect(cashDetails).toContainText('Current advance');
+  await expect(cashDetails).toContainText('Rs. 150.00');
+  await expect(page.getByRole('row').filter({hasText: 'Advance – Coconut payroll worker'})).toContainText('150.00');
+  await openSection(page, 'Cash drawer');
+  await expect(drawerCash(page)).toHaveText('Rs. 949.25');
 });

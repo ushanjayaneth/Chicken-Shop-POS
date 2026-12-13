@@ -11,68 +11,89 @@
     min-width: 44px;
     height: 44px;
   }
+  .topbar-actions:has(.fullscreen-toggle) {
+    grid-template-columns: minmax(30px, 1fr) minmax(0, 1.4fr) 40px 44px 40px;
+  }
   .login-links > .shop-theme-toggle {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 400px) {
+  .topbar-actions:has(.fullscreen-toggle) {
+    grid-template-columns: 9px minmax(0, 1fr) 40px 44px 40px;
+  }
+  .topbar-actions:has(.fullscreen-toggle) .cloud-dots > span > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 
 @media screen {
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #fcf2f2;
-    --panel: #fffdfc;
-    --panel-raised: #f9e9e9;
-    --shop-shell: #fff6f5f5;
-    --shop-input: #fffaf9;
-    --shop-image: #f2e8e6;
-    --text: #301a20;
-    --muted: #69545b;
-    --line: #e7c8cc;
-    --shop-blue: #a51e33;
-    --shop-action: linear-gradient(135deg, #c31935, #a00e27);
-    --shop-action-line: #b52139;
-    --shop-hero: radial-gradient(ellipse at 92% 112%, #b52943 0%, transparent 55%), linear-gradient(108deg, #9d1b35, #511623 64%, #36161e);
-    --shop-hero-line: #b84757;
-    --shop-glow-blue: #fce7dc;
-    --shop-glow-pink: #f7dbe0;
+    --bg: #ece8ee;
+    --panel: #faf8fb;
+    --panel-raised: #f4edf1;
+    --shop-shell: #242122;
+    --shop-input: #fcfafc;
+    --shop-image: #f3eff2;
+    --text: #171317;
+    --muted: #564f59;
+    --line: #d8cfd6;
+    --shop-blue: #d10000;
+    --shop-action: linear-gradient(160deg, #ff2320 0%, #eb0000 42%, #b10000 100%);
+    --shop-action-line: #f52625;
+    --shop-hero-line: #fa2024;
+    --shop-glow-blue: #f6f2f5;
+    --shop-glow-pink: #f6dbdf;
     --shop-gold: #845717;
     --shop-good: #24684e;
     --shop-good-bg: #e7f3eb;
     --shop-warn-bg: #faf0db;
     --danger: #a02239;
     --shop-danger-bg: #fce7ea;
-    --shadow: 0 8px 24px #6e242217;
+    --shadow: 0 5px 16px #38212d19;
   }
 
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #100c0e;
-    --panel: #191315;
-    --panel-raised: #26191d;
-    --shop-shell: #1b1215f7;
-    --shop-input: #20171a;
-    --shop-image: #302426;
-    --text: #fff1ef;
-    --muted: #d0b9bd;
-    --line: #55363c;
-    --shop-blue: #ff8791;
-    --shop-action: linear-gradient(135deg, #c4142c, #950d21);
-    --shop-action-line: #ef4a5c;
-    --shop-hero: radial-gradient(ellipse at 81% 124%, #9c172b 0%, transparent 54%), linear-gradient(108deg, #781426, #2c1118 61%, #170d11);
-    --shop-hero-line: #aa3544;
-    --shop-glow-blue: #211417;
-    --shop-glow-pink: #42131d;
+    --bg: #080809;
+    --panel: #101011;
+    --panel-raised: #1a1819;
+    --shop-shell: #090809;
+    --shop-input: #151415;
+    --shop-image: #161617;
+    --text: #fffafa;
+    --muted: #c8c0c2;
+    --line: #383638;
+    --shop-blue: #ff3434;
+    --shop-action: linear-gradient(160deg, #ff2320 0%, #ed0000 42%, #b10000 100%);
+    --shop-action-line: #f92b29;
+    --shop-hero-line: #d5151c;
+    --shop-glow-blue: #131011;
+    --shop-glow-pink: #2d0708;
     --shop-gold: #ecc487;
     --shop-good: #99dbb8;
     --shop-good-bg: #1c362d;
     --shop-warn-bg: #392d25;
     --danger: #ffadb1;
     --shop-danger-bg: #3d2228;
-    --shadow: 0 10px 27px #0a05085e;
+    --shadow: 0 6px 18px #0009;
   }
 
   :root[data-theme] {
     --mint: var(--shop-blue);
+    --shop-chrome-text: #fff8f8;
+    --shop-chrome-muted: #e7dcdc;
+    --shop-chrome-line: #565052;
+    --shop-chrome-control: #1c191a;
+    --shop-red-glow: #ef171e75;
+    --shop-hero: radial-gradient(ellipse at 1% -24%, #fb171c, transparent 38%),
+      linear-gradient(127deg, #6f0000 0%, #0c0b0b 21%, #111010 46%, #480000 57%, #f21319 63%, #5a0000 66%, #121011 76%, #090809 100%);
     background: var(--bg);
     color: var(--text);
   }
@@ -94,13 +115,17 @@
     border-color: var(--line);
     box-shadow: var(--shadow);
   }
-  :root[data-theme="dark"] .sidebar {
-    background: radial-gradient(ellipse at 15% 0, #5c1420, transparent 42%),
-      radial-gradient(ellipse at 100% 99%, #4b1018, transparent 34%), var(--shop-shell);
-    border-color: #85313d;
+  :root[data-theme] .sidebar {
+    background:
+      radial-gradient(115% 78% at -19% 5%, transparent 92%, #5c060800 93%, #e61117 95%, #6c0608 95.5%, transparent 100%),
+      radial-gradient(122% 17% at 26% 105%, #ef1016, transparent 76%),
+      radial-gradient(ellipse at 12% 0%, #6f1111, transparent 30%),
+      linear-gradient(120deg, #221f20, #0b090a 61%);
+    border-color: #a7181c;
   }
-  :root[data-theme="dark"] .order-panel {
-    border-color: #7b2d3a;
+  :root[data-theme] .sidebar .brand-mark {
+    border-color: #ff2525;
+    box-shadow: 0 0 13px var(--shop-red-glow);
   }
   :root[data-theme] :is(.brand-mark, .user-card, .icon-button, .branch-picker, .breadcrumb.pos-breadcrumb) {
     background: var(--panel-raised);
@@ -242,6 +267,9 @@
     border: 1px solid var(--shop-hero-line);
     color: #fff4fd;
   }
+  :root[data-theme] .order-panel-header {
+    background: radial-gradient(ellipse at 27% -85%, #8b090f 0%, transparent 75%), #171315;
+  }
   :root[data-theme] .page-heading.pos-heading {
     position: relative;
     isolation: isolate;
@@ -253,13 +281,23 @@
   :root[data-theme] .pos-heading::before {
     content: "";
     position: absolute;
-    inset: 0 0 0 47%;
+    inset: 0;
     z-index: -1;
-    background:
-      linear-gradient(120deg, #6c14256b, #2b101bbb),
-      url('/images/grocery/eggs.jpg') center 49% / cover;
-    mask-image: linear-gradient(90deg, transparent, #000 47%);
-    opacity: .67;
+    background: linear-gradient(141deg, transparent 53%, #fb282d6b 62%, #ffae9b8c 62.6%, transparent 63.2%),
+      radial-gradient(ellipse at 61% -17%, #ff342e 0, transparent 26%);
+    opacity: .8;
+  }
+  :root[data-theme] .pos-banner-cart {
+    position: absolute;
+    z-index: -1;
+    color: #ff2023;
+    left: 56%;
+    bottom: -17%;
+    width: clamp(72px, 10vw, 145px);
+    height: auto;
+    opacity: .72;
+    transform: rotate(-13deg);
+    filter: drop-shadow(0 1px 16px #db0505);
   }
   :root[data-theme] .pos-heading h1 {
     font-size: clamp(19px, 2.65vw, 43px);
@@ -339,6 +377,52 @@
   }
   :root[data-theme] .catalog-title h2 {
     font-size: 16px;
+  }
+  :root[data-theme] .sidebar :is(.nav-item, .nav-label, .brand-caption, .user-details small, .hub-status),
+  :root[data-theme] .topbar :is(.topbar-date, .cloud-dots, .breadcrumb) {
+    color: var(--shop-chrome-muted);
+  }
+  :root[data-theme] .sidebar :is(.brand-name, .user-details strong, .nav-item.active),
+  :root[data-theme] .topbar :is(.branch-picker select, .breadcrumb strong) {
+    color: var(--shop-chrome-text);
+  }
+  :root[data-theme] .sidebar .nav-item > svg {
+    color: #fff0f0;
+    filter: drop-shadow(0 0 4px #fc1c23b0);
+  }
+  :root[data-theme] :is(.sidebar .user-card, .topbar .icon-button, .topbar .branch-picker) {
+    background: var(--shop-chrome-control);
+    border-color: var(--shop-chrome-line);
+    color: var(--shop-chrome-text);
+  }
+  :root[data-theme] .topbar .branch-picker select option {
+    background: var(--shop-chrome-control);
+    color: var(--shop-chrome-text);
+  }
+  :root[data-theme] .topbar :is(.branch-picker svg, .shop-theme-toggle > svg, .fullscreen-toggle > svg) {
+    color: #ff4b49;
+  }
+  :root[data-theme] .sidebar .nav-item:hover:not(.active),
+  :root[data-theme] .topbar .icon-button:hover:not(:disabled) {
+    background: #302022;
+    color: #fff;
+  }
+  :root[data-theme] :is(.sidebar .nav-item.active, .topbar .pos-breadcrumb) {
+    background: var(--shop-action);
+    border-color: var(--shop-action-line);
+    color: #fff;
+    box-shadow: inset 0 1px 0 #ffffff59, 0 0 16px var(--shop-red-glow);
+  }
+  @media (min-width: 761px) {
+    :root[data-theme] .topbar .pos-breadcrumb {
+      position: static;
+      transform: none;
+      margin-inline: auto;
+    }
+  }
+  :root[data-theme] .order-panel {
+    border: 1px solid var(--shop-action-line);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--shop-red-glow) 50%, transparent), var(--shadow);
   }
   :root[data-theme] .product-price {
     font-size: clamp(13px, 1.15vw, 16px);

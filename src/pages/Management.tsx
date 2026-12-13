@@ -1437,7 +1437,7 @@ export default function Management({ page }: { page: Page }) {
       {page === "purchases" && <SupplierAccounts/>}
       {(page === "inventory" || page === "overview") && <ExpiryAlerts/>}
       {(page === "reports" || page === "finance") && financialDownloads}
-      {(page === "reports" || page === "finance") && <PayrollAccounting key={branchId} data={data} />}
+      {(page === "reports" || page === "finance") && <PayrollAccounting key={`${branchId}-${page}`} data={data} cashActions={page === "finance"} />}
       {page === "settings" && <WorkspacePreferences />}
       {page === "inventory" && <WastageLog/>}
       {["overview","finance","reports"].includes(page)&&<ProfitSummary data={data} animateOverview={page === "overview"}/>}

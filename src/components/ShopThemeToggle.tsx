@@ -13,7 +13,7 @@ function readStoredTheme(): ShopTheme {
 
 function renderTheme(theme: ShopTheme) {
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#fcf2f2' : '#100c0e');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ece8ee' : '#080809');
 }
 
 export function initializeShopTheme() {

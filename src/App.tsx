@@ -3,6 +3,7 @@ import {useNavigationFeedback} from "./lib/navigation-feedback";
 import {installUiSounds, play} from "./lib/sound";
 import {SoundToggle} from "./components/SoundToggle";
 import {ShopThemeToggle} from "./components/ShopThemeToggle";
+import {FullscreenToggle} from './components/FullscreenToggle';
 import {PageLoading, PageReveal} from "./components/PageFeedback";
 import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -886,6 +887,7 @@ function WorkspaceApp() {
                 <Bell size={16} />
               </button>
               <ShopThemeToggle iconOnly />
+              <FullscreenToggle onError={() => notify('Could not change full screen.', 'error')} />
             </div>
             {notifications && (
               <div className="notification-popover">

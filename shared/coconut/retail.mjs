@@ -203,7 +203,9 @@ export function retailExpenses(state) {
       id: payment.id,
       ts: payment.ts,
       payrollDate: payment.d,
-      d: expensesById.get(payment.id)?.d ?? `Wages – ${staffById.get(payment.sid) ?? payment.sid}`,
+      d: payment.kind === "advance"
+        ? expensesById.get(payment.id)?.d.replace(/^Wages – /, "Advance – ") ?? `Advance – ${staffById.get(payment.sid) ?? payment.sid}`
+        : expensesById.get(payment.id)?.d ?? `Wages – ${staffById.get(payment.sid) ?? payment.sid}`,
       cat: "Payroll",
       amt: payment.amt,
       staffPayment: true,

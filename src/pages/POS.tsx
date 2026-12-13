@@ -571,6 +571,7 @@ export default function POS({
           min={1} max={1000} onClose={() => setQuantityItem(null)} onConfirm={value => applyQuantity(Number(value))}/>)}
       {draftSaveError&&<div className="error-message" role="alert">{draftSaveError}</div>}
       <div className="page-heading pos-heading">
+        <ShoppingCart className="pos-banner-cart" aria-hidden="true" />
         <div className="pos-heading-title">
           <span className="pos-heading-icon"><ShoppingCart size={32} aria-hidden="true" /></span>
           <div><h1>Point of sale</h1><p>Retail and wholesale sales</p></div>
@@ -601,14 +602,6 @@ export default function POS({
       <div className="pos-layout">
         <section className="catalog">
           <div className="catalog-toolbar">
-            <div className="price-mode-switch" role="group" aria-label="Selling price mode"><span className="price-mode-indicator" ref={priceIndicator} hidden aria-hidden="true" />
-              <button type="button" className={priceMode === 'retail' ? 'active' : ''} aria-pressed={priceMode === 'retail'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('retail')}>
-                <ShoppingBag size={16} /> Retail
-              </button>
-              <button type="button" className={priceMode === 'wholesale' ? 'active' : ''} aria-pressed={priceMode === 'wholesale'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('wholesale')}>
-                <Package size={16} /> Wholesale
-              </button>
-            </div>
             <div className="catalog-tools">
               <div className="search-input">
                 <Search size={16} />
@@ -654,6 +647,22 @@ export default function POS({
                 </select>
               </label>
             </div>
+            <div className="price-mode-switch" role="group" aria-label="Selling price mode"><span className="price-mode-indicator" ref={priceIndicator} hidden aria-hidden="true" />
+              <button type="button" className={priceMode === 'retail' ? 'active' : ''} aria-pressed={priceMode === 'retail'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('retail')}>
+                <ShoppingBag size={16} /> Retail
+              </button>
+              <button type="button" className={priceMode === 'wholesale' ? 'active' : ''} aria-pressed={priceMode === 'wholesale'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('wholesale')}>
+                <Package size={16} /> Wholesale
+              </button>
+            </div>
+            {canManageCatalog && <div className="pos-catalog-actions">
+              <button type="button" className="button button-ghost" onClick={() => setCategoryDialog(true)}>
+                <Tag size={15} /> Add category
+              </button>
+              <button type="button" className="button button-ghost" onClick={() => setProductDialog(true)}>
+                <Plus size={16} /> Add product
+              </button>
+            </div>}
           </div>
           <div
             className="category-tabs"
@@ -697,21 +706,11 @@ export default function POS({
                 : data.categories.find((c) => c.id === category)?.name}
               <span>{items.length} items</span>
             </h2>
-            <div className="pos-catalog-actions">
-              {canManageCatalog && <>
-                <button type="button" className="button button-ghost" onClick={() => setCategoryDialog(true)}>
-                  <Tag size={15} /> Add category
-                </button>
-                <button type="button" className="button button-ghost" onClick={() => setProductDialog(true)}>
-                  <Plus size={16} /> Add product
-                </button>
-              </>}
-              <div className="catalog-view-switch" role="group" aria-label="Product layout">
-                <button type="button" className="icon-button" aria-label="Grid view" title="Grid view"
-                  aria-pressed={catalogView==='grid'} onClick={()=>changeCatalogView('grid')}><Grid2X2 size={16} /></button>
-                <button type="button" className="icon-button" aria-label="List view" title="List view"
-                  aria-pressed={catalogView==='list'} onClick={()=>changeCatalogView('list')}><List size={17} /></button>
-              </div>
+            <div className="catalog-view-switch" role="group" aria-label="Product layout">
+              <button type="button" className="icon-button" aria-label="Grid view" title="Grid view"
+                aria-pressed={catalogView==='grid'} onClick={()=>changeCatalogView('grid')}><Grid2X2 size={16} /></button>
+              <button type="button" className="icon-button" aria-label="List view" title="List view"
+                aria-pressed={catalogView==='list'} onClick={()=>changeCatalogView('list')}><List size={17} /></button>
             </div>
           </div>
           <div className={`menu-grid${catalogView==='list'?' catalog-list':''}`}>
@@ -740,8 +739,8 @@ export default function POS({
                       </div>
                     )}
                     <div className="product-bottom">
+                      <strong className="product-price">{money(item.price)}</strong>
                       <div className="product-price-details">
-                        <strong className="product-price">{money(item.price)}</strong>
                         <span>Per {item.saleUnit || stock.unit || "pcs"}</span>
                         {priceMode === 'wholesale' && (!item.wholesalePrice || item.wholesalePrice <= 0) && (
                           <small className="retail-fallback-price">Retail price</small>

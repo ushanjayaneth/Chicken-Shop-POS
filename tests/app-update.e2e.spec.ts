@@ -73,27 +73,27 @@ async function rows<T>(page: Page, databaseName: string, storeName: string): Pro
 }
 
 async function businessRecords(page: Page) {
-  const records = await rows<{kind: string;value: unknown}>(page, 'retail-pos-local-workspace-v1', 'records');
+  const records = await rows<{kind: string;value: unknown}>(page, 'demo-mart-local-workspace-v1', 'records');
   const kind = <T,>(name: string) => records.filter(record => record.kind === name).map(record => record.value as T);
   return {customers: kind<Customer>('customer'), orders: kind<Order>('order'), credits: kind<CreditEntry>('credit'), inventory: kind<InventoryItem>('inventory'), shifts: kind<Shift>('shift')};
 }
 
 async function openDeviceWorkspace(page: Page, url: string) {
-  await page.goto(url);
-  await page.getByRole('button', {name: 'Set up this device', exact: true}).click();
+  await page.goto(url+'/?local=1');
+  await page.getByRole('button', {name: 'Create your store', exact: true}).click();
   const setup = page.getByRole('dialog', {name: 'Set up this device', exact: true});
   await setup.getByLabel('Business name', {exact: true}).fill('Update Guard Hotel');
   await setup.getByLabel('Owner name', {exact: true}).fill('Update Guard Owner');
   await setup.getByLabel(/^Owner PIN/).fill('98765432');
   await setup.getByLabel('Confirm owner PIN', {exact: true}).fill('98765432');
-  await setup.getByRole('checkbox', {name: /^Include sample menu and stock/}).check();
+  await setup.getByRole('checkbox', {name: /^Include sample grocery products and stock/}).check();
   await setup.getByRole('button', {name: 'Create device workspace', exact: true}).click();
   await expect(setup).toHaveCount(0);
-  await expect(page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true})).toBeVisible();
   await page.evaluate(async () => {await navigator.serviceWorker.ready;});
   await page.reload();
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
-  await expect(page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true})).toBeVisible();
 }
 
 /** Hold actual IndexedDB commits open, rather than merely delaying a network response. */
@@ -158,10 +158,20 @@ for (const {workspace,path,pinLabel} of [
       await expect.poll(()=>page.evaluate(()=>Boolean(navigator.serviceWorker.controller))).toBe(true);
       expect(await activeWorkerRevision(page)).toBe(1);
 
+      if (workspace==='Coconut') await pin.fill('12');
       host.publish();
       await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-      if (workspace==='Coconut') await page.getByRole('button',{name:'Update available',exact:true}).click();
-      else await expect(page.getByRole('status').filter({hasText:'Update available'})).toBeVisible();
+      if (workspace==='Coconut') {
+        const update = page.getByRole('dialog', {name:'Update available',exact:true});
+        await expect(page.getByRole('button',{name:'Update available',exact:true})).toBeVisible();
+        await expect(update).toBeHidden();
+        await expect(pin).toHaveValue('12');
+        await pin.clear();
+        await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+        await expect(update).toBeVisible();
+      } else {
+        await expect(page.getByRole('status').filter({hasText:'Update available'})).toBeVisible();
+      }
       expect(await activeWorkerRevision(page)).toBe(1);
       const navigation=page.waitForEvent('framenavigated',{predicate:frame=>frame===page.mainFrame()});
       await page.getByRole('button',{name:'Update now',exact:true}).click();
@@ -179,27 +189,28 @@ test('a real PWA update opens a centered prompt automatically and updates on one
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await page.goto(host.url);
-    await page.getByRole('button', {name: 'Set up this device', exact: true}).click();
+    await page.goto(host.url+'/?local=1');
+    await page.getByRole('button', {name: 'Create your store', exact: true}).click();
     const setup = page.getByRole('dialog', {name: 'Set up this device', exact: true});
     await setup.getByLabel('Business name', {exact: true}).fill('Update Test Hotel');
     await setup.getByLabel('Owner name', {exact: true}).fill('Update Test Owner');
     await setup.getByLabel(/^Owner PIN/).fill('98765432');
     await setup.getByLabel('Confirm owner PIN', {exact: true}).fill('98765432');
-    await setup.getByRole('checkbox', {name: /^Include sample menu and stock/}).check();
+    await setup.getByRole('checkbox', {name: /^Include sample grocery products and stock/}).check();
     await setup.getByRole('button', {name: 'Create device workspace', exact: true}).click();
     await expect(setup).toHaveCount(0);
-    await expect(page.getByRole('button', {name: 'Add Chicken rice & curry', exact: true})).toBeVisible();
+    await expect(page.getByRole('button', {name: 'Add Cream biscuits', exact: true})).toBeVisible();
     await page.evaluate(async () => {await navigator.serviceWorker.ready;});
     await page.reload();
     await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
     expect(await activeWorkerRevision(page)).toBe(1);
 
     // Save real business activity before changing the service worker at this origin.
-    await page.getByRole('button', {name: 'Add Chicken rice & curry', exact: true}).click();
+    await page.getByRole('button', {name: 'Add Cream biscuits', exact: true}).click();
     await page.locator('aside.order-panel').getByRole('button', {name: /^Customer Loan/}).click();
     const chooser = page.getByRole('dialog', {name: 'Customer Loan', exact: true});
-    await chooser.getByRole('button', {name: 'New customer', exact: true}).click();
+    const newCustomer = chooser.getByRole('button', {name: 'New customer', exact: true});
+    if (await newCustomer.isVisible()) await newCustomer.click();
     await chooser.getByLabel('Customer name', {exact: true}).fill('Saved Update Customer');
     await chooser.getByLabel('Phone number', {exact: true}).fill('0773456789');
     await chooser.getByRole('button', {name: 'Continue to loan', exact: true}).click();
@@ -209,14 +220,14 @@ test('a real PWA update opens a centered prompt automatically and updates on one
     const receipt = page.getByRole('dialog', {name: 'Order receipt', exact: true});
     await expect(receipt).toBeVisible();
     await receipt.getByRole('button', {name: 'Close', exact: true}).click();
-    await page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true}).click();
-    await expect.poll(async () => (await rows<Draft>(page, 'retail-pos-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines).toEqual([
-      expect.objectContaining({menuItemId: 'm9', quantity: 1}),
+    await page.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true}).click();
+    await expect.poll(async () => (await rows<Draft>(page, 'demo-mart-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines).toEqual([
+      expect.objectContaining({menuItemId: 'm6', quantity: 1}),
     ]);
     const before = await businessRecords(page);
     expect(before.orders).toHaveLength(1);
-    expect(before.customers.find(customer => customer.name === 'Saved Update Customer')).toMatchObject({phone: '0773456789', balance: 65000});
-    const draft = (await rows<Draft>(page, 'retail-pos-device', 'drafts')).find(item => item.id === 'device:b1')!;
+    expect(before.customers.find(customer => customer.name === 'Saved Update Customer')).toMatchObject({phone: '0773456789', balance: 18000});
+    const draft = (await rows<Draft>(page, 'demo-mart-device', 'drafts')).find(item => item.id === 'device:b1')!;
     let navigations = 0;
     page.on('request', request => {if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;});
 
@@ -240,7 +251,7 @@ test('a real PWA update opens a centered prompt automatically and updates on one
     const reminder = page.getByRole('button', {name: 'Update available', exact: true});
     await expect(reminder).toBeVisible();
     await page.setViewportSize(desktop);
-    await expect(page.locator('aside.order-panel')).toContainText('Ceylon milk tea');
+    await expect(page.locator('aside.order-panel')).toContainText('Ceylon tea 100 g');
     expect(navigations, 'Choosing Later must keep the current app and draft open.').toBe(0);
     await reminder.click();
     await expect(update).toBeVisible();
@@ -251,10 +262,10 @@ test('a real PWA update opens a centered prompt automatically and updates on one
     await expect(page.getByLabel('Staff PIN', {exact: true})).toHaveCount(0);
     await expect(update).toHaveCount(0);
     await expect(reminder).toHaveCount(0);
-    await expect(page.locator('aside.order-panel')).toContainText('Ceylon milk tea');
+    await expect(page.locator('aside.order-panel')).toContainText('Ceylon tea 100 g');
     await expect(page.getByRole('combobox', {name: 'Select table', exact: true})).toHaveCount(0);
     expect(await businessRecords(page)).toEqual(before);
-    expect((await rows<Draft>(page, 'retail-pos-device', 'drafts')).find(item => item.id === 'device:b1')).toMatchObject({
+    expect((await rows<Draft>(page, 'demo-mart-device', 'drafts')).find(item => item.id === 'device:b1')).toMatchObject({
       id: draft.id, lines: draft.lines, commandId: draft.commandId, type: draft.type, customerId: draft.customerId,
     });
     expect(errors).toEqual([]);
@@ -275,8 +286,8 @@ test('Update now stays open with a clear error for pending or failed draft commi
     const reminder = page.getByRole('button', {name: 'Update available', exact: true});
     let navigations = 0;
     page.on('request', request => {if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;});
-    await holdWrites(page, 'retail-pos-device', 'drafts');
-    await page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true}).click();
+    await holdWrites(page, 'demo-mart-device', 'drafts');
+    await page.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true}).click();
     await expect.poll(() => page.evaluate(() => (window as typeof window & {updateWriteCount?: () => number}).updateWriteCount?.() || 0)).toBeGreaterThan(0);
     await reminder.click();
     await update.getByRole('button', {name: 'Update now', exact: true}).click();
@@ -284,12 +295,12 @@ test('Update now stays open with a clear error for pending or failed draft commi
     await expect(update.getByRole('alert')).toContainText('The current draft is still saving.', {timeout: 15000});
     expect(navigations).toBe(0);
     await releaseWrites(page);
-    await expect.poll(async () => (await rows<Draft>(page, 'retail-pos-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines[0]?.quantity).toBe(1);
+    await expect.poll(async () => (await rows<Draft>(page, 'demo-mart-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines[0]?.quantity).toBe(1);
     expect(navigations, 'A timed-out attempt must not reload later when its old draft write finishes.').toBe(0);
 
     await update.getByRole('button', {name: 'Later', exact: true}).click();
     await failDraftWrites(page);
-    await page.locator('aside.order-panel').getByRole('button', {name: 'Add one more Ceylon milk tea', exact: true}).click();
+    await page.locator('aside.order-panel').getByRole('button', {name: 'Add one more Ceylon tea 100 g', exact: true}).click();
     await expect(page.getByRole('alert')).toContainText('This draft could not be saved');
     await reminder.click();
     await update.getByRole('button', {name: 'Update now', exact: true}).click();
@@ -300,8 +311,8 @@ test('Update now stays open with a clear error for pending or failed draft commi
     await expect.poll(() => navigations).toBe(1);
     await expect(page.getByRole('button', {name: 'Sign out', exact: true})).toBeVisible();
     await expect(update).toHaveCount(0);
-    await expect.poll(async () => (await rows<Draft>(page, 'retail-pos-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines[0]?.quantity).toBe(2);
-    await expect(page.locator('aside.order-panel')).toContainText('Ceylon milk tea');
+    await expect.poll(async () => (await rows<Draft>(page, 'demo-mart-device', 'drafts')).find(draft => draft.id === 'device:b1')?.lines[0]?.quantity).toBe(2);
+    await expect(page.locator('aside.order-panel')).toContainText('Ceylon tea 100 g');
     expect(errors).toEqual([]);
   } finally {
     await releaseWrites(page).catch(() => {});
@@ -318,10 +329,10 @@ test('activating an update in another tab never reloads a busy customer save, an
     await openDeviceWorkspace(page, host.url);
     other = await context.newPage();
     other.on('pageerror', error => errors.push(error.message));
-    await other.goto(host.url);
+    await other.goto(host.url+'/?local=1');
     await other.getByLabel('Staff PIN', {exact: true}).fill('98765432');
     await other.getByRole('button', {name: 'Open workspace', exact: true}).click();
-    await expect(other.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
+    await expect(other.getByRole('button', {name: 'Add Ceylon tea 100 g', exact: true})).toBeVisible();
     await expect.poll(() => other!.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
     host.publish();
     await page.getByRole('button', {name: 'Refresh workspace', exact: true}).click();
@@ -336,7 +347,7 @@ test('activating an update in another tab never reloads a busy customer save, an
     const chooser = other.getByRole('dialog', {name: 'Add customer', exact: true});
     await chooser.getByLabel('Customer name', {exact: true}).fill('Customer saved across a tab update');
     await chooser.getByLabel('Phone number', {exact: true}).fill('0775432123');
-    await holdWrites(other, 'retail-pos-local-workspace-v1', 'records');
+    await holdWrites(other, 'demo-mart-local-workspace-v1', 'records');
     await chooser.getByRole('button', {name: 'Add customer', exact: true}).click();
     await expect(chooser.getByRole('button', {name: 'Saving customer…', exact: true})).toBeDisabled();
     await expect.poll(() => other!.evaluate(() => (window as typeof window & {updateWriteCount?: () => number}).updateWriteCount?.() || 0)).toBeGreaterThan(0);

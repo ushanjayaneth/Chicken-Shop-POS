@@ -7,6 +7,7 @@ import {
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
 import {demoMode, demoStorageKey, shopDemoUrl} from "../lib/demo-mode";
+import {isFullscreenSupported, isFullscreen, subscribeFullscreen, toggleFullscreen} from "../lib/fullscreen";
 import {googlePhotoSearchUrl} from "../../shared/product-photo-catalog";
 
 const $ = (s) => document.querySelector(s),
@@ -173,7 +174,7 @@ function theme() {
 function renderThemeButton() {
   const dark = isDarkTheme();
   $("#ccThemeSetting")?.setAttribute("aria-pressed", String(dark));
-  $("meta[name='theme-color']")?.setAttribute("content", dark ? "#0a1510" : "#eef8f0");
+  $("meta[name='theme-color']")?.setAttribute("content", dark ? "#011505" : "#eef8f0");
 }
 function toast(t, bad, quiet) {
   const m = $("#msg"),
@@ -1264,13 +1265,17 @@ async function delDr(id) {
   toast("Entry removed");
 }
 /* Accounting */
+let payrollStaffId = "";
+
 function accountingPayroll(from, to) {
+  const worker = S.st.find((person) => person.id === payrollStaffId) ?? S.st[0];
   const rows = S.st.map((worker) => {
     const { earned, paid } = retailWageBalance(S, worker.id, to, from);
     const { balance } = retailWageBalance(S, worker.id, to);
     return { name: worker.n, earned, paid, balance };
   }).filter((row) => row.earned || row.paid || row.balance);
   return `<section class="card" aria-label="Staff payroll"><h3>Staff payroll</h3>
+    ${worker ? accountingStaffPayments(worker) : '<p class="mut">Add an employee in Staff &amp; payroll to record a payment.</p>'}
     <p class="mut">Wages earned and paid within the selected dates. Balances are shown through ${E(to)}.</p>
     ${from > to ? '<div class="em">Choose an end date on or after the start date.</div>' : tbl(
       ["Employee", "Wages earned", "Wages paid", "Balance owed", "Advance"],
@@ -1278,6 +1283,23 @@ function accountingPayroll(from, to) {
         E(row.name), f(row.earned), f(row.paid), f(Math.max(0, row.balance)), f(Math.max(0, -row.balance)),
       ]),
     )}</section>`;
+}
+
+function accountingStaffPayments(worker) {
+  const balance = wageBalance(worker.id);
+  const picker = sel("accounting-staff", "Employee to pay", S.st.map(({id, n}) => [id, n]), worker.id,
+    action("change", (_, field) => {
+      payrollStaffId = field.value;
+      draw();
+    }),
+  );
+  return `<div class="staff-cash-controls">
+    <div class="staff-cash-detail">${picker}
+      <div><small class="mut">${balance < 0 ? "Current advance" : "Current balance owed"}</small><b>Rs. ${f(Math.abs(balance))}</b></div>
+      <div><small class="mut">Cash in drawer</small><b>Rs. ${f(drawer().bal)}</b></div>
+    </div>
+    <div class="staff-cash-actions">${staffPaymentButtons(worker.id, balance, true)}</div>
+  </div>`;
 }
 
 function vAc() {
@@ -1365,6 +1387,12 @@ let hrD = TD(),
   hrS = "";
 const wageBalance = (id) => retailWageBalance(S, id).balance;
 const totalWagesOwed = () => S.st.reduce((sum, worker) => sum + Math.max(0, wageBalance(worker.id)), 0);
+function staffPaymentButtons(sid, balance, emphasizeSettle = false) {
+  const settle = balance > 0 ? `
+    <button type="button" ${emphasizeSettle ? 'class="b"' : ''} ${action("click", () => wz("pw", {sid, a:balance, kind:"settlement"}, 1))}>Settle balance</button>
+    <button type="button" ${emphasizeSettle ? 'class="g"' : ''} ${action("click", () => wz("pw", {sid, kind:"settlement"}))}>Pay part</button>` : "";
+  return `${settle}<button type="button" ${emphasizeSettle ? 'class="g"' : ''} ${action("click", () => wz("pw", {sid, kind:"advance"}))}>Pay advance</button>`;
+}
 function vHr() {
   const tot = totalWagesOwed();
   return `<div class="grid">${st("Total owed to staff", "Rs. " + f(tot), tot > 0 ? "ls" : "")}${st("Staff", S.st.length)}</div>
@@ -1397,7 +1425,7 @@ function vHr() {
    () => {
      return wz("hk", { sid: x.id, r: x.hr || 0 });
    },
- )}>Husking</button>${b > 0 ? `<button ${action("click", () => wz("pw", {sid:x.id, a:b, kind:"settlement"}, 1))}>Settle balance</button><button ${action("click", () => wz("pw", {sid:x.id, kind:"settlement"}))}>Pay part</button>` : `<button ${action("click", () => wz("pw", {sid:x.id, kind:"advance"}))}>Pay advance</button>`}<button ${action("click", () => {
+ )}>Husking</button>${staffPaymentButtons(x.id, b)}<button ${action("click", () => {
    return editSt(x.id);
  })}>Edit rates</button><button ${action("click", () => {
    hrS = hrS == x.id ? "" : x.id;
@@ -1954,7 +1982,7 @@ F.pw = {
     {
       q: () => "How much do you want to pay " + E(x_().n) + "?",
       h: () => fl("pa", "Amount (Rs.)", "a", 0, W.d.kind === "advance"
-        ? "The advance will be applied to future wages."
+        ? "Any amount above the balance owed carries forward as an advance."
         : "Balance owed: Rs. " + f(wageBalance(W.d.sid))),
       sv: (d) => {
         d.a = Math.round(N("pa") * 100) / 100;
@@ -1969,6 +1997,7 @@ F.pw = {
           ["Worker", E(x_().n)],
           [W.d.kind === "advance" ? "Advance from drawer" : "Payment from drawer", "Rs. " + f(W.d.a)],
           [balanceAfter < 0 ? "Advance after payment" : "Balance after payment", "Rs. " + f(Math.abs(balanceAfter))],
+          ["Cash in drawer after payment", "Rs. " + f(drawer().bal - W.d.a)],
         ]);
       },
     },
@@ -1983,7 +2012,7 @@ F.pw = {
       id = uid(),
       ts = Date.now();
     S.wp.unshift({ id, ts, d: dk(ts), sid: x.id, amt: d.a, kind: d.kind });
-    S.ex.unshift({ id, ts, d: "Wages – " + x.n, cat: "Payroll", amt: d.a });
+    S.ex.unshift({ id, ts, d: (d.kind === "advance" ? "Advance" : "Wages") + " – " + x.n, cat: "Payroll", amt: d.a });
     return "Rs. " + f(d.a) + " paid to " + x.n;
   },
 };
@@ -2195,3 +2224,28 @@ $("#sb").addEventListener("click", toggleSnd);
 $("#ccTheme").addEventListener("click", theme);
 renderThemeButton();
 systemTheme.addEventListener("change", renderThemeButton);
+
+const fullscreenButton = $("#ccFullscreen");
+if (isFullscreenSupported()) {
+  const icon = fullscreenButton.querySelector("path");
+  const expandIcon = icon.getAttribute("d");
+  const collapseIcon = "M8 3v3a2 2 0 0 1-2 2H3m13-5v3a2 2 0 0 0 2 2h3m0 8h-3a2 2 0 0 0-2 2v3m-8 0v-3a2 2 0 0 0-2-2H3";
+  const renderFullscreenButton = () => {
+    const active = isFullscreen();
+    const label = active ? "Exit full screen" : "Enter full screen";
+    fullscreenButton.title = label;
+    fullscreenButton.setAttribute("aria-label", label);
+    fullscreenButton.setAttribute("aria-pressed", String(active));
+    icon.setAttribute("d", active ? collapseIcon : expandIcon);
+  };
+  fullscreenButton.hidden = false;
+  fullscreenButton.addEventListener("click", async () => {
+    try {
+      await toggleFullscreen();
+    } catch {
+      toast("Could not change full screen mode.");
+    }
+  });
+  subscribeFullscreen(renderFullscreenButton);
+  renderFullscreenButton();
+}

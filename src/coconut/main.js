@@ -438,7 +438,8 @@ function prepareAppUpdates(isOpening) {
   const error = el("ccUpdateError");
   const updateNow = el("ccUpdateNow");
   const later = el("ccUpdateLater");
-  const announce = () => buttons.forEach(button => { button.hidden = false; });
+  let lastWaitingWorker = null;
+  let updateOffered = false;
   const showError = (message) => {
     error.textContent = message;
     error.hidden = !message;
@@ -451,12 +452,24 @@ function prepareAppUpdates(isOpening) {
       return "Finish signing in or clear the PIN field before updating.";
     return retailUpdateBlocker();
   };
-  watchAppUpdates(announce, announce);
-  for (const button of buttons) button.addEventListener("click", () => {
+  const openUpdateDialog = () => {
+    updateOffered = true;
     if (dialog.open) return;
     showError("");
     dialog.showModal();
-  });
+  };
+  const announce = (worker) => {
+    buttons.forEach(button => { button.hidden = false; });
+    if (worker && worker !== lastWaitingWorker) {
+      lastWaitingWorker = worker;
+      updateOffered = false;
+    }
+    if (!updateOffered && document.visibilityState === "visible" && !blocker()) {
+      openUpdateDialog();
+    }
+  };
+  watchAppUpdates(announce, () => announce());
+  for (const button of buttons) button.addEventListener("click", openUpdateDialog);
   dialog.addEventListener("cancel", (event) => {
     if (updateNow.disabled) event.preventDefault();
   });
