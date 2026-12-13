@@ -59,6 +59,7 @@ export async function bootstrap(store: LocalStore, user: User, query: URLSearchP
     attendance:isManagement||user.role==='accountant'?await store.list('attendance',branchId):[],
     staffTransactions:isManagement||user.role==='accountant'?await store.list('staffTransaction',branchId):[],
     payroll:isManagement||user.role==='accountant'?await store.list('payroll',branchId):[],
+    payrollPayments:isManagement||user.role==='accountant'?await store.list('payrollPayment',branchId):[],
     user,branches:branches.filter(branch=>user.role==='owner'||branch.id===user.branchId),branch:branches.find(branch=>branch.id===branchId)!,categories,
     menu:menu.map(item=>{const stock=productStockState(item,inventory,recipes,branchId);return {...item,reorderLevel:item.reorderLevel??stock.threshold,cost:maySeeCosts?item.cost:0,enabled:item.available,available:sellable(item),stockQuantity:stock.quantity,lowStock:stock.low};}),recipes:isStore?recipes:[],tables,
     orders:sales.includes(user.role)||user.role==='kitchen'||isFinance?orders.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(order=>publicOrder(user,order)):[],

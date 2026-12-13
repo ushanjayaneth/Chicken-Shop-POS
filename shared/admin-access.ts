@@ -1,4 +1,5 @@
 import type {Snapshot} from './types.js';
+import {drawerMovementPath, drawerProfitWithdrawal} from './drawer-movements.js';
 
 export interface SealedAdminAccess {
   v:1;sourceId:string;version:string;salt:string;iv:string;iterations:number;ciphertext:string;expiresAt:number;
@@ -13,19 +14,21 @@ export function isAdminOperation(inputPath:string,inputMethod='GET',body?:unknow
   if(method==='GET')return /^\/(?:reports|menu|inventory|production|purchases|suppliers|recipes|staff|audit|backups)(?:\/|$)/.test(path);
   if(/^\/(?:menu|categories|inventory|recipes|production|purchases|suppliers|settings|staff|expenses|media|backups)(?:\/|$)/.test(path))return true;
   if(/^\/orders\/[^/]+\/refunds$/.test(path))return true;
-  const value=body as {status?:unknown}|undefined;
+  const value=body as {status?:unknown;purpose?:unknown}|undefined;
+  if(method==='POST'&&drawerMovementPath.test(path)&&value?.purpose===drawerProfitWithdrawal)return true;
   return /^\/orders\/[^/]+\/status$/.test(path)&&value?.status==='cancelled';
 }
 
 export function isAdminCommit(input:{path:string;method:string;changes:Array<{kind:string;before:Record<string,unknown>|null;after:Record<string,unknown>|null}>}):boolean {
   return isAdminOperation(input.path,input.method)||input.changes.some(row=>
-    ['menu','category','recipe','production','employee','attendance','staffTransaction','payroll','purchase','supplier','supplierPayment','settings','expense','media'].includes(row.kind)
+    ['menu','category','recipe','production','employee','attendance','staffTransaction','payroll','payrollPayment','purchase','supplier','supplierPayment','settings','expense','media'].includes(row.kind)
+    ||row.kind==='drawerMovement'&&row.after?.purpose===drawerProfitWithdrawal
     ||row.kind==='order'&&row.after?.status==='cancelled'&&row.before?.status!=='cancelled');
 }
 
 export function redactAdminSnapshot(data:Snapshot):Snapshot {
   return {...data,menu:data.menu.map(item=>({...item,cost:0})),recipes:[],
-    inventory:data.inventory.map(item=>({...item,unitCost:0})),stockMovements:[],production:[],employees:[],attendance:[],staffTransactions:[],payroll:[],suppliers:[],supplierPayments:[],purchases:[],staff:[],expenses:[],audit:[],
+    inventory:data.inventory.map(item=>({...item,unitCost:0})),stockMovements:[],production:[],employees:[],attendance:[],staffTransactions:[],payroll:[],payrollPayments:[],suppliers:[],supplierPayments:[],purchases:[],staff:[],expenses:[],audit:[],
     orders:data.orders.map(order=>({...order,lines:order.lines.map(({unitCost:_cost,costBasis:_basis,...line})=>line)})),
   };
 }

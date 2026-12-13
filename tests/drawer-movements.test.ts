@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {createApp} from '../server/app';
 import {createMonitorHandler} from '../server/monitor/handler';
 import {MemoryMonitorStore, recordKey, type Projection} from '../server/monitor/store';
-import type {DrawerMovement} from '../shared/drawer-movements';
+import {drawerProfitWithdrawal, type DrawerMovement} from '../shared/drawer-movements';
 import type {OfflineCloudState, OfflineCloudCommit} from '../shared/offline-cloud';
 import type {Shift, Snapshot, User} from '../shared/types';
 import {CloudOfflineReplica, type OfflineCloudRequest} from '../src/lib/cloud-offline';
@@ -30,13 +30,15 @@ test('a local staff account can move drawer cash with a note and reconcile exact
     const path = `/shifts/${shift.id}/drawer-movements`;
     await assert.rejects(api(path, entry('in', 10000, '  ')), {status: 400});
     await assert.rejects(api(path, entry('out', 100001, 'Above balance')), {code: 'INSUFFICIENT_CASH'});
-    const deposit = entry('in', 25999, ' Change float ');
+    const deposit = {...entry('in', 25999, ' Change float '), note: ' Mixed notes '};
     const one = await api<{shift: Shift; movement: DrawerMovement}>(path, deposit);
     assert.equal(one.shift.expectedCash, 125999);
     assert.equal(one.movement.reason, 'Change float');
+    assert.equal(one.movement.note, 'Mixed notes');
     assert.equal(one.movement.createdBy, staff.id);
     assert.deepEqual(await api(path, deposit), one);
     assert.equal((await api<{shift: Shift}>(path, entry('out', 55000, 'Bank drop'))).shift.expectedCash, 70999);
+    await assert.rejects(api(path, {...entry('out', 5000, 'Owner withdrawal'), purpose: drawerProfitWithdrawal}), {status: 403});
     const saved = await api<Snapshot>('/bootstrap');
     assert.equal(saved.drawerMovements?.length, 2);
     assert.equal(saved.expenses.length, 0);
@@ -92,7 +94,7 @@ test('cloud cashier can upload two offline movements through the admin lock and 
     const first = await state();
     await Promise.all([a.cache(first, user), b.cache(first, user)]);
     const deposit = entry('in', 25000, 'Till change');
-    const withdraw = entry('out', 60000, 'Safe deposit');
+    const withdraw = {...entry('out', 60000, 'Safe deposit'), note: 'Bank bag number 14'};
     await a.api(path, deposit, 'POST', {offline:true});
     await b.api(path, withdraw, 'POST', {offline:true});
     const outbox = (await dbs[1].metadata.toArray()).find(row => row.key.startsWith('cloudOffline:outbox:'))!.value as {commit: OfflineCloudCommit};
@@ -101,6 +103,9 @@ test('cloud cashier can upload two offline movements through the admin lock and 
     const rejected = await request('offline-commit', tampered);
     assert.equal(rejected.status, 409);
     assert.equal((await rejected.json()).code, 'INVALID_OFFLINE_RECORD');
+    const adminOnly = structuredClone(outbox.commit);
+    adminOnly.changes.find(row => row.kind === 'drawerMovement')!.after!.purpose = drawerProfitWithdrawal;
+    assert.equal((await request('offline-commit', adminOnly)).status, 403);
     const results = await Promise.all([a.sync(call), b.sync(call)]);
     assert.deepEqual(results.map(result => result.pending), [0, 0]);
     const replay = await request('offline-commit', outbox.commit);
@@ -108,6 +113,7 @@ test('cloud cashier can upload two offline movements through the admin lock and 
     const snapshot = await call<Snapshot>('bootstrap&sourceId=shop');
     assert.equal(snapshot.shifts[0].expectedCash, 65000);
     assert.deepEqual(snapshot.drawerMovements?.map(value => value.reason).sort(), ['Safe deposit', 'Till change']);
+    assert.equal(snapshot.drawerMovements?.find(value => value.reason === 'Safe deposit')?.note, 'Bank bag number 14');
     assert.equal(snapshot.expenses.length, 0);
   } finally {
     await Promise.all(dbs.map(db => db.delete()));
@@ -139,8 +145,13 @@ test('hub routes allow the branch cashier to adjust cash but reject closed shift
     const after = (await app.inject({url:'/api/bootstrap', headers})).json<Snapshot>();
     assert.equal(after.drawerMovements?.length, 1);
     assert.deepEqual(after.expenses, before.expenses);
+    const profitWithdrawal = {...entry('out', 2500, 'Owner drawing'), purpose: drawerProfitWithdrawal, note: 'October'};
+    const ownerDrawing = await app.inject({method:'POST', url:path, payload:profitWithdrawal, headers:ownerHeaders});
+    assert.equal(ownerDrawing.statusCode, 200, ownerDrawing.body);
+    assert.equal(ownerDrawing.json().movement.purpose, drawerProfitWithdrawal);
+    assert.equal(ownerDrawing.json().movement.note, 'October');
     const closed = await app.inject({method:'POST', url:`/api/shifts/${shift.id}/close`, headers,
-      payload:{commandId:commandId(), countedCash:shift.expectedCash + 10000}});
+      payload:{commandId:commandId(), countedCash:shift.expectedCash + 7500}});
     assert.equal(closed.statusCode, 200, closed.body);
     assert.equal(closed.json().shift.variance, 0);
     const rejected = await app.inject({method:'POST', url:path, headers, payload:entry('out', 5000, 'Closed drawer')});

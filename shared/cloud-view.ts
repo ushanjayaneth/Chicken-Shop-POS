@@ -1,5 +1,6 @@
 import type {CloudChange} from './cloud-monitor';
 import type {Snapshot,Branch,Settings,MenuItem,InventoryItem,Recipe,Customer,CreditEntry} from './types';
+import type {DrawerMovement} from './drawer-movements';
 import {productStockState} from './stock';
 
 export function monitoringSnapshot(records:CloudChange[],branchId?:string):Snapshot{
@@ -13,5 +14,6 @@ export function monitoringSnapshot(records:CloudChange[],branchId?:string):Snaps
   const menu=list<MenuItem>('menu').map(item=>{const stock=productStockState(item,inventory,recipes,branch.id);return {...item,stockQuantity:stock.quantity,lowStock:stock.low};});
   const customers=list<Customer>('customer').map(customer=>({...customer,balance:credits.filter(entry=>entry.customerId===customer.id).reduce((sum,entry)=>sum+(entry.type==='sale'?entry.amount:-entry.amount),0)}));
   return {user:{id:'cloud-owner',name:'Cloud owner',initials:'CO',role:'owner',branchId:null},branches,branch,settings,categories:list('category'),menu,recipes,inventory,
-    employees:list('employee',true),attendance:list('attendance',true),staffTransactions:list('staffTransaction',true),payroll:list('payroll',true),orders:list('order',true),customers,creditEntries:credits,heldBills:list('held',true),tables:list('table',true),stockMovements:list('movement',true),production:list('production',true),purchases:list('purchase',true),suppliers:list('supplier'),supplierPayments:list('supplierPayment',true),expenses:list('expense',true),shifts:list('shift',true),staff:list('staff'),audit:list('audit',true),sync:{configured:true,pending:0,synced:0,failed:0,lastSync:null,lastError:null,lastBackup:null,hubOnline:true},serverTime:new Date().toISOString()};
+    drawerMovements:list<DrawerMovement>('drawerMovement',true).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
+    employees:list('employee',true),attendance:list('attendance',true),staffTransactions:list('staffTransaction',true),payroll:list('payroll',true),payrollPayments:list('payrollPayment',true),orders:list('order',true),customers,creditEntries:credits,heldBills:list('held',true),tables:list('table',true),stockMovements:list('movement',true),production:list('production',true),purchases:list('purchase',true),suppliers:list('supplier'),supplierPayments:list('supplierPayment',true),expenses:list('expense',true),shifts:list('shift',true),staff:list('staff'),audit:list('audit',true),sync:{configured:true,pending:0,synced:0,failed:0,lastSync:null,lastError:null,lastBackup:null,hubOnline:true},serverTime:new Date().toISOString()};
 }

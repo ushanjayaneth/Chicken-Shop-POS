@@ -4,7 +4,7 @@ import { weightedUnitCost } from '../../../shared/costing.js';
 import type { AuditEvent, Category, CreditEntry, Customer, Expense, InventoryItem, MenuItem, Order, ProductionBatch, Purchase, Recipe, Role, Settings, StaffMember, StockMovement, Supplier, User } from '../../../shared/types.js';
 import { now, uid, requireLocal, permitLocal, scopeLocal, type LocalRequest } from './types.js';
 import { pinAlreadyUsed, setLocalPin } from './auth.js';
-import {staffCashflows,type Employee,type Payroll,type StaffTransaction} from '../../../shared/staff.js';
+import {staffCashflows,type Employee,type Payroll,type PayrollPayment,type StaffTransaction} from '../../../shared/staff.js';
 
 const id = z.string().min(1).max(160);
 const command = z.string().min(8).max(160).optional();
@@ -83,7 +83,12 @@ async function incomeExpenseReport(request: LocalRequest) {
   for (const refund of refunds) if (refund.method !== 'credit' && inRange(refund.createdAt)) rows.push({ date: dateInColombo(refund.createdAt), timestamp: refund.createdAt, type: 'refund', reference: orders.find(order => order.id === refund.orderId)?.number ?? refund.orderId, description: refund.reason, method: refund.method, income: 0, expense: refund.amount });
   for (const expense of await request.store.list<Expense>('expense', branchId)) if (expense.paymentMethod!=='payroll'&&inRange(expense.createdAt)) rows.push({ date: dateInColombo(expense.createdAt), timestamp: expense.createdAt, type: 'expense', reference: expense.id, description: expense.description, method: expense.paymentMethod, income: 0, expense: expense.amount });
   for (const payment of await request.store.list<import('../../../shared/types.js').SupplierPayment>('supplierPayment',branchId)) if(inRange(payment.createdAt)) rows.push({date:dateInColombo(payment.createdAt),timestamp:payment.createdAt,type:'supplier-payment',reference:payment.reference||payment.id,description:'Supplier payment: '+(await request.store.get<Supplier>('supplier',payment.supplierId))?.name,method:payment.method,income:0,expense:payment.amount});
-  if(['owner','manager','accountant'].includes(request.user.role))rows.push(...staffCashflows(await request.store.list<StaffTransaction>('staffTransaction',branchId),await request.store.list<Payroll>('payroll',branchId),await request.store.list<Employee>('employee',branchId)).filter(row=>inRange(row.timestamp)));
+  if(['owner','manager','accountant'].includes(request.user.role))rows.push(...staffCashflows(
+    await request.store.list<StaffTransaction>('staffTransaction',branchId),
+    await request.store.list<Payroll>('payroll',branchId),
+    await request.store.list<Employee>('employee',branchId),
+    await request.store.list<PayrollPayment>('payrollPayment',branchId),
+  ).filter(row=>inRange(row.timestamp)));
   rows.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const income = rows.reduce((sum, row) => sum + row.income, 0), expense = rows.reduce((sum, row) => sum + row.expense, 0);
   if (query.format === 'json') return { branchId, from: query.from, to: query.to, currency: 'LKR', basis: 'cashflow', income, expense, net: income - expense, rows };

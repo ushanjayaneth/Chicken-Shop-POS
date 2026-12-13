@@ -94,10 +94,11 @@ const schemas = {
     amt: positive,
     r: nonempty,
     eff: z.enum(["cash", "profit", "income"]),
+    note: z.string().trim().max(500).optional(),
   }),
   oi: entry({ d: nonempty, amt: positive }),
   hk: entry({ d: date, sid: id, n: positive, r: positive, amt: positive }),
-  wp: entry({ d: date, sid: id, amt: positive }),
+  wp: entry({ d: date, sid: id, amt: positive, kind: z.enum(["advance", "settlement"]).optional() }),
   at: z.strictObject({ d: date, sid: id, w: number }),
 };
 const collections = Object.keys(schemas).filter((name) => name !== "at");
@@ -174,6 +175,42 @@ export function retailSaleTotals(sale) {
   return { r: revenue, c: cost, p: revenue - cost };
 }
 
+export function retailWageBalance(state, workerId, asOf, from) {
+  const inRange = (date) => (!asOf || date <= asOf) && (!from || date >= from);
+  const minor = (amount) => Math.round((amount + Number.EPSILON * amount) * 100);
+  let earned = 0;
+  for (const [date, workers] of Object.entries(state.at)) {
+    if (inRange(date)) earned += workers[workerId]?.w ?? 0;
+  }
+  for (const record of state.hk) {
+    if (record.sid === workerId && inRange(record.d)) earned += record.amt;
+  }
+  let paid = 0;
+  for (const payment of state.wp) {
+    if (payment.sid === workerId && inRange(payment.d)) paid += payment.amt;
+  }
+  const earnedMinor = minor(earned), paidMinor = minor(paid);
+  return { earned: earnedMinor / 100, paid: paidMinor / 100, balance: (earnedMinor - paidMinor) / 100 };
+}
+
+export function retailExpenses(state) {
+  const paymentIds = new Set(state.wp.map(payment => payment.id));
+  const expensesById = new Map(state.ex.map(expense => [expense.id, expense]));
+  const staffById = new Map(state.st.map(person => [person.id, person.n]));
+  return [
+    ...state.ex.filter(expense => !paymentIds.has(expense.id)),
+    ...state.wp.map(payment => ({
+      id: payment.id,
+      ts: payment.ts,
+      payrollDate: payment.d,
+      d: expensesById.get(payment.id)?.d ?? `Wages – ${staffById.get(payment.sid) ?? payment.sid}`,
+      cat: "Payroll",
+      amt: payment.amt,
+      staffPayment: true,
+    })),
+  ];
+}
+
 export function retailDrawer(state) {
   const sum = (rows, amount) =>
     rows.reduce((total, row) => total + amount(row), 0);
@@ -188,7 +225,7 @@ export function retailDrawer(state) {
     purchase.paid ? purchase.q * purchase.c : 0,
   );
   const supplierPayments = sum(state.sp, (payment) => payment.a);
-  const expenses = sum(state.ex, (expense) => expense.amt);
+  const expenses = sum(retailExpenses(state), (expense) => expense.amt);
   const cashWithdrawals = sum(state.dr, (movement) =>
     movement.t === "out" && movement.eff === "cash" ? movement.amt : 0,
   );

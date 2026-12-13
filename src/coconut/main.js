@@ -11,7 +11,7 @@ import {
 } from "../../shared/coconut/workspace.mjs";
 import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
 import {coconutGeneration} from "../../shared/chicken-live-generation";
-import {demoMode,demoCoconutDbName,shopDemoUrl} from "../lib/demo-mode";
+import {demoMode,demoCoconutDbName} from "../lib/demo-mode";
 import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
 import {
   installInstructions,
@@ -384,10 +384,8 @@ async function boot() {
       });
       await openWorkspace(state);
       el("ccRefresh").hidden = true;
-      el("ccDemoLink").hidden = true;
-      el("ccShopLink").href = shopDemoUrl;
-      el("ccShopLink").textContent = "Shop demo";
-      signOut.textContent = "Exit demo";
+      signOut.hidden = true;
+      status.hidden = true;
       setStatus("offline","Demo · Sample data saved offline on this device");
     } catch {
       gateStatus.textContent = "Demo storage is unavailable on this device.";

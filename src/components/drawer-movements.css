@@ -60,9 +60,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.cash-drawer-movement-history .cash-drawer-movement-reason {
+.cash-drawer-movement-history .cash-drawer-movement-text {
   min-width: 110px;
-  white-space: normal;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
@@ -72,7 +72,7 @@
 }
 
 .cash-drawer-movement-form textarea {
-  min-height: 84px;
+  min-height: 59px;
   resize: vertical;
 }
 

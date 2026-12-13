@@ -32,13 +32,33 @@ test('offline Customer Loan accepts a downpayment and a partial later collection
  await nav(page,'Customers & loans');const row=page.getByRole('row').filter({hasText:'Retail Loan Customer'});await expect(row).toContainText('260.00');await row.getByRole('button',{name:'Ledger & collect',exact:true}).click();const ledger=page.getByRole('dialog',{name:'Customer ledger & collection',exact:true});await ledger.getByLabel('Amount received (LKR)',{exact:true}).fill('60');await ledger.getByRole('button',{name:'Record collection',exact:true}).click();await expect(ledger).toHaveCount(0);await expect(row).toContainText('200.00');const entries=await records(page,'credit');expect(entries.filter(row=>row.type==='sale').reduce((s,row)=>s+row.amount,0)-entries.filter(row=>row.type==='collection').reduce((s,row)=>s+row.amount,0)).toBe(20000);
 });
 
-test('offline staff attendance, advance, loan repayment, salary recovery and payslip work from the actual screens',async({page,context})=>{
+test('offline staff salary installments, settlement, payslip and accounting work from the actual screens',async({page,context})=>{
  await context.addInitScript(()=>{window.print=()=>{};});await setup(page);await cache(page);await context.setOffline(true);await nav(page,'Staff & payroll');await page.getByRole('button',{name:'Add employee',exact:true}).click();const employee=page.getByRole('dialog',{name:'Add employee',exact:true});await employee.getByLabel('Employee name',{exact:true}).fill('Demo Staff Person');await employee.getByLabel('Phone number',{exact:true}).fill('0771239999');await employee.getByLabel('Monthly salary (LKR)',{exact:true}).fill('50000');await employee.getByRole('button',{name:'Save employee',exact:true}).click();await expect(employee).toHaveCount(0);
  const accounts=page.locator('.staff-workspace section').nth(0);const personRow=accounts.getByRole('row').filter({hasText:'Demo Staff Person'});
  for(const [account,direction,amount]of [['advance','issued','5000'],['loan','issued','10000'],['loan','repaid','1000']]){await personRow.getByRole('button',{name:'Advance / loan',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Employee advance / loan',exact:true});await dialog.getByLabel('Employee account',{exact:true}).selectOption(account);await dialog.getByLabel('Employee entry',{exact:true}).selectOption(direction);await dialog.getByLabel('Amount (LKR)',{exact:true}).fill(amount);await dialog.getByLabel('Staff payment method',{exact:true}).selectOption('qr');await dialog.getByRole('button',{name:'Record account entry',exact:true}).click();await expect(dialog).toHaveCount(0);}
  await expect(personRow).toContainText('9,000.00');const attendance=page.locator('.staff-workspace section').nth(1);await attendance.getByRole('button',{name:'Mark present',exact:true}).click();await expect(attendance).toContainText('present');await attendance.getByRole('button',{name:'Check out',exact:true}).click();
- await personRow.getByRole('button',{name:'Pay salary',exact:true}).click();const salary=page.getByRole('dialog',{name:'Pay monthly salary',exact:true});await salary.getByLabel(/^Advance recovery/).fill('5000');await salary.getByLabel(/^Loan recovery/).fill('2000');await salary.getByLabel('Staff payment method',{exact:true}).selectOption('qr');await expect(salary).toContainText('43,000.00');await salary.getByRole('button',{name:'Confirm salary payment',exact:true}).click();await expect(salary).toHaveCount(0);await expect(personRow).toContainText('7,000.00');const saved=await records(page,'payroll');expect(saved).toHaveLength(1);expect(saved[0].net).toBe(4300000);
+ await personRow.getByRole('button',{name:'Pay salary',exact:true}).click();const salary=page.getByRole('dialog',{name:'Pay monthly salary',exact:true});await salary.getByLabel(/^Advance recovery/).fill('5000');await salary.getByLabel(/^Loan recovery/).fill('2000');await salary.getByLabel('Pay now (LKR)',{exact:true}).fill('13000');await salary.getByLabel('Staff payment method',{exact:true}).selectOption('qr');await expect(salary).toContainText('43,000.00');await salary.getByRole('button',{name:'Confirm salary payment',exact:true}).click();await expect(salary).toHaveCount(0);await expect(personRow).toContainText('7,000.00');const saved=await records(page,'payroll');expect(saved).toHaveLength(1);expect(saved[0].net).toBe(4300000);
+ await nav(page,'Day end & expenses');
+ const accountingRow=page.getByRole('region',{name:'Employee wages'}).getByRole('row',{name:/Demo Staff Person/});
+ await expect(accountingRow.getByRole('cell')).toHaveText(['Demo Staff Person','Rs. 50,000.00','Rs. 7,000.00','Rs. 13,000.00','Rs. 30,000.00']);
+ await nav(page,'Staff & payroll');
+ await page.getByRole('button',{name:'Settle balance',exact:true}).click();
+ const settlement=page.getByRole('dialog',{name:'Settle salary balance',exact:true});
+ await expect(settlement.getByLabel('Payment amount (LKR)',{exact:true})).toHaveValue('30000');
+ await settlement.getByLabel('Staff payment method',{exact:true}).selectOption('card');
+ await settlement.getByRole('button',{name:'Record payment',exact:true}).click();
+ await expect(settlement).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Settle balance',exact:true})).toHaveCount(0);
  const popupPromise=page.waitForEvent('popup');await page.getByRole('button',{name:'Payslip',exact:true}).click();const popup=await popupPromise;await expect(popup.getByRole('heading',{name:'Demo Staff Person',exact:true})).toBeVisible();await expect(popup.locator('body')).toContainText('43,000.00');await popup.close();const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'Export payroll',exact:true}).click();expect((await downloadPromise).suggestedFilename()).toBe('payroll.csv');await page.screenshot({path:'artifacts/retail-staff.png',fullPage:true});
+ await nav(page,'Day end & expenses');
+ await expect(accountingRow.getByRole('cell')).toHaveText(['Demo Staff Person','Rs. 50,000.00','Rs. 7,000.00','Rs. 43,000.00','Rs. 0.00']);
+ const statementDownload=page.waitForEvent('download');
+ await page.getByRole('button',{name:'Download CSV',exact:true}).click();
+ const statement=readFileSync((await (await statementDownload).path())!,'utf8');
+ expect(statement.split('\n').filter(row=>row.includes('Salary: Demo Staff Person'))).toEqual([
+   expect.stringContaining('"qr","0.00","13000.00","-13000.00"'),
+   expect.stringContaining('"card","0.00","30000.00","-30000.00"'),
+ ]);
 });
 
 

@@ -1,5 +1,5 @@
 import {applyCloudCommit, readPath, writePath, CommitConflict} from './cloud-commit.mjs';
-import {retailDrawer, retailPath, retailValue, retailView, withRetailDefaults} from './retail.mjs';
+import {retailDrawer, retailPath, retailValue, retailView, retailWageBalance, withRetailDefaults} from './retail.mjs';
 
 export const ledgerCollections = [
   'coconut_purchases', 'coconut_husking', 'coconut_gradings', 'coconut_copra',
@@ -84,13 +84,36 @@ export function applyCoconutCommand(snapshot, command) {
     for (const [path, before] of Object.entries(command.expected)) {
       if (!equal(readPath(snapshot, path), before)) throw new CommitConflict('A coconut record changed on another device. The pending entry is still saved here.');
     }
-    const cashOut = Object.entries(command.updates).reduce((total, [path, value]) =>
-      path.startsWith('retail/dr/') && !command.expected[path] && value?.t === 'out' ? total + value.amt : total, 0);
-    if (cashOut > 0 && cashOut > retailDrawer(retailView(snapshot)).bal + 1e-7) {
-      throw new CommitConflict('Available drawer cash changed. The pending withdrawal is still saved here.');
-    }
+    validateDrawerCash(snapshot, command);
   }
   return applyCloudCommit(snapshot, {id: command.id, updates: command.updates});
+}
+
+function validateDrawerCash(snapshot, command) {
+  let cashOut = 0;
+  const settlements = new Map();
+  const staffIds = new Set();
+  for (const [path, value] of Object.entries(command.updates)) {
+    if (command.expected[path] || !value) continue;
+    if (path.startsWith('retail/dr/') && value.t === 'out') cashOut += value.amt;
+    if (!path.startsWith('retail/wp/') || !value.kind) continue;
+    cashOut += value.amt;
+    staffIds.add(value.sid);
+    if (value.kind === 'settlement') settlements.set(value.sid, (settlements.get(value.sid) ?? 0) + value.amt);
+  }
+  if (!cashOut) return;
+  const state = retailView(snapshot);
+  for (const id of staffIds) {
+    if (!state.st.some(person => person.id === id)) throw new CommitConflict('The employee for this payment is unavailable.');
+  }
+  for (const [id, amount] of settlements) {
+    if (amount > retailWageBalance(state, id).balance + 1e-7) {
+      throw new CommitConflict('The outstanding wage balance changed. Review the pending payment.');
+    }
+  }
+  if (cashOut > retailDrawer(state).bal + 1e-7) {
+    throw new CommitConflict('Available drawer cash changed. Review the pending withdrawal or wage payment.');
+  }
 }
 
 export function buildCoconutCommand(snapshot, operations, id) {

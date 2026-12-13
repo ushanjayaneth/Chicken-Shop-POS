@@ -1,4 +1,5 @@
 import type {CloudKind,CloudChange} from './cloud-monitor.js';
+import {payrollPaymentPath} from './staff.js';
 
 /** Durable record effects from one validated, locally committed cashier command. */
 export interface OfflineCloudEffect {
@@ -41,6 +42,7 @@ export function supportsOfflineCloudCommand(inputPath:string,inputMethod:string)
   const path=inputPath.split('?')[0].replace(/\/$/,'')||'/';
   const method=inputMethod.toUpperCase();
   if(method==='POST'&&['/hr/employees','/hr/attendance','/hr/transactions','/hr/payroll'].includes(path))return true;
+  if(method==='POST'&&payrollPaymentPath.test(path))return true;
   if(method==='PATCH'&&/^\/hr\/employees\/[^/]+$/.test(path))return true;
   if(method==='POST'&&['/orders','/customers','/shifts/open','/expenses','/held-bills','/categories','/menu','/inventory','/inventory/adjust','/inventory/wastage','/production','/suppliers','/purchases','/media'].includes(path))return true;
   if(method==='POST'&&/^\/(?:orders\/[^/]+\/(?:payments|refunds)|customers\/[^/]+\/collections|suppliers\/[^/]+\/payments|shifts\/[^/]+\/(?:close|drawer-movements))$/.test(path))return true;

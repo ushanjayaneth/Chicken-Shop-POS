@@ -19,14 +19,16 @@ import {
   Grid2X2,
   IceCreamBowl,
   Leaf,
+  List,
   Minus,
   NotebookPen,
   Plus,
   Printer,
   Search,
   ShoppingBag,
+  ShoppingCart,
+  Star,
   Package,
-  SlidersHorizontal,
   Trash2,
   Truck,
   UtensilsCrossed,
@@ -52,6 +54,7 @@ import {registerAppUpdateGuard, saveDraftBeforeUpdate} from '../lib/update-safet
 
 const CategoryDialog=lazy(()=>import('./Products').then(module=>({default:module.CategoryDialog})));
 const ProductDialog=lazy(()=>import('./Products').then(module=>({default:module.ProductDialog})));
+const catalogViewKey=demoStorageKey('shop-catalog-view');
 
 const categoryIcons: Record<string, typeof Grid2X2> = {
   rice: CookingPot,
@@ -79,6 +82,14 @@ export default function POS({
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("featured");
+  const [catalogView, setCatalogView] = useState<'grid' | 'list'>(() => {
+    try {return localStorage.getItem(catalogViewKey)==='list'?'list':'grid';}
+    catch {return 'grid';}
+  });
+  function changeCatalogView(view:'grid'|'list') {
+    setCatalogView(view);
+    try {localStorage.setItem(catalogViewKey,view);} catch {/* The selection still applies to this register. */}
+  }
   const [lines, setLines] = useState<CartLine[]>([]);
   const [type, setType] = useState<Order["type"]>("takeaway");
   const [tableId, setTableId] = useState("");
@@ -560,7 +571,10 @@ export default function POS({
           min={1} max={1000} onClose={() => setQuantityItem(null)} onConfirm={value => applyQuantity(Number(value))}/>)}
       {draftSaveError&&<div className="error-message" role="alert">{draftSaveError}</div>}
       <div className="page-heading pos-heading">
-        <h1>Point of sale<span className="heading-period">.</span></h1>
+        <div className="pos-heading-title">
+          <span className="pos-heading-icon"><ShoppingCart size={32} aria-hidden="true" /></span>
+          <div><h1>Point of sale</h1><p>Retail and wholesale sales</p></div>
+        </div>
         <div className="pos-heading-meta">
           <span className={`shift-pill ${!currentShift ? "shift-closed" : ""}`}>
             <span className="status-dot" />
@@ -587,6 +601,14 @@ export default function POS({
       <div className="pos-layout">
         <section className="catalog">
           <div className="catalog-toolbar">
+            <div className="price-mode-switch" role="group" aria-label="Selling price mode"><span className="price-mode-indicator" ref={priceIndicator} hidden aria-hidden="true" />
+              <button type="button" className={priceMode === 'retail' ? 'active' : ''} aria-pressed={priceMode === 'retail'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('retail')}>
+                <ShoppingBag size={16} /> Retail
+              </button>
+              <button type="button" className={priceMode === 'wholesale' ? 'active' : ''} aria-pressed={priceMode === 'wholesale'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('wholesale')}>
+                <Package size={16} /> Wholesale
+              </button>
+            </div>
             <div className="catalog-tools">
               <div className="search-input">
                 <Search size={16} />
@@ -619,7 +641,7 @@ export default function POS({
                 )}
               </div>
               <label className="sort-select">
-                <SlidersHorizontal size={14} />
+                <Star size={16} aria-hidden="true" />
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value)}
@@ -632,30 +654,6 @@ export default function POS({
                 </select>
               </label>
             </div>
-            <div className="price-mode-switch" role="group" aria-label="Selling price mode"><span className="price-mode-indicator" ref={priceIndicator} hidden aria-hidden="true" />
-              <button type="button" className={priceMode === 'retail' ? 'active' : ''} aria-pressed={priceMode === 'retail'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('retail')}>
-                <ShoppingBag size={14} /> Retail
-              </button>
-              <button type="button" className={priceMode === 'wholesale' ? 'active' : ''} aria-pressed={priceMode === 'wholesale'} disabled={!!activeOrder || busy} onClick={() => changePriceMode('wholesale')}>
-                <Package size={14} /> Wholesale
-              </button>
-            </div>
-            {canManageCatalog && (
-              <div className="pos-catalog-actions">
-                <button
-                  className="button button-ghost"
-                  onClick={() => setCategoryDialog(true)}
-                >
-                  <Tag size={13} /> Add category
-                </button>
-                <button
-                  className="button button-ghost"
-                  onClick={() => setProductDialog(true)}
-                >
-                  <Plus size={13} /> Add product
-                </button>
-              </div>
-            )}
           </div>
           <div
             className="category-tabs"
@@ -693,13 +691,30 @@ export default function POS({
           </div>
           <div className="catalog-title">
             <h2>
+              <Package className="catalog-title-icon" size={20} aria-hidden="true" />
               {category === "all"
                 ? "Your products"
                 : data.categories.find((c) => c.id === category)?.name}
               <span>{items.length} items</span>
             </h2>
+            <div className="pos-catalog-actions">
+              {canManageCatalog && <>
+                <button type="button" className="button button-ghost" onClick={() => setCategoryDialog(true)}>
+                  <Tag size={15} /> Add category
+                </button>
+                <button type="button" className="button button-ghost" onClick={() => setProductDialog(true)}>
+                  <Plus size={16} /> Add product
+                </button>
+              </>}
+              <div className="catalog-view-switch" role="group" aria-label="Product layout">
+                <button type="button" className="icon-button" aria-label="Grid view" title="Grid view"
+                  aria-pressed={catalogView==='grid'} onClick={()=>changeCatalogView('grid')}><Grid2X2 size={16} /></button>
+                <button type="button" className="icon-button" aria-label="List view" title="List view"
+                  aria-pressed={catalogView==='list'} onClick={()=>changeCatalogView('list')}><List size={17} /></button>
+              </div>
+            </div>
           </div>
-          <div className="menu-grid">
+          <div className={`menu-grid${catalogView==='list'?' catalog-list':''}`}>
             {items.map((item) => {
               const count =
                 cart.find((l) => l.menuItemId === item.id)?.quantity || 0;
@@ -724,9 +739,9 @@ export default function POS({
                         {count > 0 && <span className="product-count"><Check size={10} /> {count} added</span>}
                       </div>
                     )}
-                    <strong className="product-price">{money(item.price)}</strong>
                     <div className="product-bottom">
                       <div className="product-price-details">
+                        <strong className="product-price">{money(item.price)}</strong>
                         <span>Per {item.saleUnit || stock.unit || "pcs"}</span>
                         {priceMode === 'wholesale' && (!item.wholesalePrice || item.wholesalePrice <= 0) && (
                           <small className="retail-fallback-price">Retail price</small>
@@ -766,18 +781,12 @@ export default function POS({
         </section>
         <aside className={`order-panel panel ${mobileCart ? "cart-open" : ""}`} aria-label="Current order" tabIndex={0}>
           <div className="order-panel-header">
-            <div>
-              <div className="eyebrow">CURRENT ORDER</div>
-              <h2>
-                {activeOrder ? activeOrder.number : "New order"}{" "}
-                <span>
-                  {activeOrder ? (
-                    <StatusBadge status={activeOrder.paymentStatus} />
-                  ) : (
-                    <span className="draft-label">Draft</span>
-                  )}
-                </span>
-              </h2>
+            <div className="order-panel-title">
+              <ShoppingCart size={23} aria-hidden="true" />
+              <div>
+                <h2>Current order</h2>
+                {activeOrder && <div className="order-panel-reference">{activeOrder.number} <StatusBadge status={activeOrder.paymentStatus} /></div>}
+              </div>
             </div>
             <div className="order-header-actions">
               {activeOrder ? (
@@ -856,10 +865,7 @@ export default function POS({
                 </select>
               </label>
             ) : (
-              <span className="guest-label">
-                <ShoppingBag size={13} />
-                {type === "takeaway" ? "Walk-in customer" : "Delivery order"}
-              </span>
+              <span className="guest-label" aria-hidden="true"><Users size={17} /></span>
             )}
             <select
               className="customer-select"

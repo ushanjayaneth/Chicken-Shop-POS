@@ -103,6 +103,10 @@ export default function ProfitSummary({ data, from, to, animateOverview = false 
         </div>
         <div className="profit-deductions"><span>Gross profit <b>{money(report.grossProfit)}</b></span><span>Cancelled stock cost <b>− {money(report.cancelledCost)}</b></span><span>Recorded wastage <b>? {money(report.wastageCost)}</b></span><span>Recorded operating expenses <b>− {money(report.operatingExpenses)}</b></span></div>
       </div>
+      {report.profitWithdrawals > 0 && <div className="profit-metrics" aria-label="Profit withdrawals">
+        <div><span>Profit withdrawals</span><strong>{money(report.profitWithdrawals)}</strong></div>
+        <div><span>Operating estimate after withdrawals</span><strong>{money(report.operatingProfit - report.profitWithdrawals)}</strong></div>
+      </div>}
       {(report.estimatedLines > 0 || report.missingCostLines > 0) && <p className="profit-notice"><Leaf size={16} /><span>{report.estimatedLines > 0 ? `${number(report.estimatedLines)} bill lines use estimated costs. Older bills without a saved cost use current product costs. ` : ''}{report.missingCostLines > 0 ? `${number(report.missingCostLines)} lines have incomplete cost setup. Complete recipes and linked stock for future sales.` : 'New bills retain the cost captured when they are confirmed.'}</span></p>}
       <div className="profit-table-heading"><h3>Profit by product</h3><span>{selectedFrom === selectedTo ? selectedFrom : `${selectedFrom} — ${selectedTo}`} · Asia/Colombo</span></div>
       <div className="profit-table-scroll"><table className="profit-table"><thead><tr><th>Product</th><th>Units</th><th>Net sales</th><th>Cost</th><th>Gross profit</th><th>Margin</th></tr></thead><tbody>

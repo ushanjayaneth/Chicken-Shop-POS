@@ -10,7 +10,7 @@ import {MemoryMonitorStore,recordKey,type Projection} from '../server/monitor/st
 import {createMonitorHandler} from '../server/monitor/handler';
 import type {OfflineCloudCommit} from '../shared/offline-cloud';
 import type {Snapshot,Shift} from '../shared/types';
-import {staffBalance,type Employee} from '../shared/staff';
+import {payrollPaid,staffBalance,type Employee} from '../shared/staff';
 import {businessDate,profitability} from '../shared/costing';
 
 const cid=()=>crypto.randomUUID(),day=()=>businessDate(new Date().toISOString());
@@ -26,16 +26,73 @@ async function fixture(mode:'device'|'hub'|'cloud'){
  const timestamp=new Date().toISOString(),sourceId='staff-shop';const rows=(await db.records.toArray()).map(row=>({kind:row.kind as any,id:row.id,branchId:row.branchId,value:row.value as Record<string,unknown>}));
  const initial:Projection={revision:1,source:{sourceId,workspaceId:'staff',businessName:'Staff Test',deviceName:'Shared',epoch:'staff',sequence:0,ready:true,shared:true,revoked:false,updatedAt:timestamp,lastSeenAt:timestamp,dataVersion:1},records:Object.fromEntries(rows.map(row=>[recordKey(row.kind,row.id),row])),metadata:{settings:await store.meta('settings'),activeBranchId:'b1',deviceId:'staff-cloud'},commands:{}};
  const cloud=new MemoryMonitorStore();await cloud.replace(sourceId,null,initial);const handler=createMonitorHandler({store:cloud,env:{CLOUD_POS_PIN:'98765432',CLOUD_SESSION_SECRET:'e'.repeat(64)}});const login=await handler(new Request('https://staff.test/api/cloud?action=pos-login',{method:'POST',headers:{Origin:'https://staff.test','Content-Type':'application/json'},body:JSON.stringify({pin:'98765432'})}));assert.equal(login.status,200);const cookie=login.headers.get('set-cookie')!.split(';')[0];const pending=new Map<string,{packet:OfflineCloudCommit;result:any}>();
+ const prepare=async(path:string,body:Record<string,unknown>,method='POST')=>{
+  const commandId=String(body.commandId),previous=pending.get(commandId);
+  if(previous)return previous;
+  const before=(await cloud.get(sourceId))!,device=structuredClone(before);
+  device.metadata.deviceId='staff-offline-device';
+  const result=await monitorCommand(device,path,method,body,new URLSearchParams());
+  const changes=[...new Set([...Object.keys(device.records),...Object.keys(before.records)])].filter(key=>JSON.stringify(device.records[key])!==JSON.stringify(before.records[key])).map(key=>{const row=device.records[key]??before.records[key];return {kind:row.kind,id:row.id,branchId:row.branchId,before:before.records[key]?.value??null,after:device.records[key]?.value??null};});
+  const entry={packet:{sourceId,deviceId:'staff-offline-device',transactionId:commandId,createdAt:new Date().toISOString(),path,method,offline:true,changes},result};
+  pending.set(commandId,entry);
+  return entry;
+ };
  const api:Api=async(path,body,method='POST')=>{
   if(path==='/bootstrap')return monitorBootstrap((await cloud.get(sourceId))!,new URLSearchParams());
   if(path.startsWith('/reports/')){const url=new URL(path,'https://staff.test');return monitorCommand((await cloud.get(sourceId))!,url.pathname,'GET',{},url.searchParams);}
-  const commandId=String(body!.commandId);let entry=pending.get(commandId);
-  if(!entry){const before=(await cloud.get(sourceId))!,device=structuredClone(before);device.metadata.deviceId='staff-offline-device';const result=await monitorCommand(device,path,method,body!,new URLSearchParams());const changes=[...new Set([...Object.keys(device.records),...Object.keys(before.records)])].filter(key=>JSON.stringify(device.records[key])!==JSON.stringify(before.records[key])).map(key=>{const row=device.records[key]??before.records[key];return {kind:row.kind,id:row.id,branchId:row.branchId,before:before.records[key]?.value??null,after:device.records[key]?.value??null};});entry={packet:{sourceId,deviceId:'staff-offline-device',transactionId:commandId,createdAt:new Date().toISOString(),path,method,offline:true,changes},result};pending.set(commandId,entry);}
+  const entry=await prepare(path,body!,method);
   const response=await handler(new Request('https://staff.test/api/cloud?action=offline-commit',{method:'POST',headers:{Origin:'https://staff.test','Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(entry.packet)}));const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error),{code:result.code});return entry.result;
- };return {api,close:()=>db.delete()};
+ };return {api,prepare,close:()=>db.delete()};
 }
 
+test('a second offline Shop salary settlement is rejected after the first syncs', async()=>{
+ const f=await fixture('cloud');
+ try{
+  const {employee}=await f.api('/hr/employees',{commandId:cid(),branchId:'b1',name:'Concurrent Worker',monthlySalary:300000});
+  const {payroll}=await f.api('/hr/payroll',{commandId:cid(),branchId:'b1',employeeId:employee.id,period:day().slice(0,7),baseSalary:300000,initialPayment:0,method:'cash'});
+  const path=`/hr/payroll/${payroll.id}/payments`;
+  const stale={commandId:cid(),branchId:'b1',amount:300000,method:'cash'};
+  await f.prepare!(path,stale);
+  await f.api(path,{...stale,commandId:cid()});
+  await assert.rejects(f.api(path,stale),{code:'PAYROLL_OVERPAYMENT'});
+  const data=await f.api('/bootstrap') as Snapshot;
+  assert.equal(data.payrollPayments!.length,1);
+  assert.equal(data.shifts[0].expectedCash,9700000);
+ }finally{await f.close();}
+});
+
 for(const mode of ['device','hub','cloud'] as const){
+ test(`${mode}: salary installments settle the balance and record actual cash flow`,async()=>{
+  const f=await fixture(mode);
+  try{
+   const {employee}=await f.api('/hr/employees',{commandId:cid(),branchId:'b1',name:'Part Pay Worker',monthlySalary:5000000});
+   const {payroll}=await f.api('/hr/payroll',{commandId:cid(),branchId:'b1',employeeId:employee.id,period:day().slice(0,7),baseSalary:5000000,initialPayment:1000000,method:'cash'});
+   const path=`/hr/payroll/${payroll.id}/payments`;
+   const reportPath=`/reports/income-expenses?branchId=b1&from=${day()}&to=${day()}&format=json`;
+   assert.equal((await f.api(reportPath)).expense,1000000);
+   assert.equal((await f.api('/bootstrap')).shifts[0].expectedCash,9000000);
+   await assert.rejects(f.api(path,{commandId:cid(),branchId:'b1',amount:4000001,method:'cash'}));
+   const cash={commandId:cid(),branchId:'b1',amount:1500000,method:'cash',note:'Second payment'};
+   const second=await f.api(path,cash);
+   assert.equal(second.balance,2500000);
+   assert.deepEqual(await f.api(path,cash),second);
+   assert.equal((await f.api(path,{commandId:cid(),branchId:'b1',amount:2500000,method:'qr'})).balance,0);
+   await assert.rejects(f.api(path,{commandId:cid(),branchId:'b1',amount:1,method:'cash'}));
+   const data=await f.api('/bootstrap') as Snapshot;
+   assert.equal(data.payroll!.length,1);
+   assert.equal(data.payrollPayments!.length,2);
+   assert.equal(payrollPaid(data.payroll![0],data.payrollPayments!),5000000);
+   assert.equal(data.shifts[0].expectedCash,7500000);
+   assert.equal(profitability(data,day()).operatingExpenses,5000000);
+   const report=await f.api(reportPath);
+   assert.equal(report.expense,5000000);
+   assert.equal(report.rows.filter((row:{type:string})=>row.type==='salary-payment').length,3);
+   if('db'in f){
+    const backup=await buildBackupPayload(f.db!);
+    assert.equal(backup.tables.records.filter(row=>row.kind==='payrollPayment').length,2);
+   }
+  }finally{await f.close();}
+ });
  test(`${mode}: attendance, staff loans, advances and salary recoveries preserve exact balances and payroll is paid once`,async()=>{
   const f=await fixture(mode);try{const employee=(await f.api('/hr/employees',{commandId:cid(),branchId:'b1',name:'Cashier Person',phone:'0771231234',position:'Cashier',monthlySalary:5000000})).employee as Employee;
    const checkIn=new Date(`${day()}T08:00:00+05:30`).toISOString(),checkOut=new Date(`${day()}T17:00:00+05:30`).toISOString();

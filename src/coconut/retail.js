@@ -1,10 +1,12 @@
 import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
+  retailExpenses,
   retailSaleTotals as sT,
+  retailWageBalance,
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
-import {demoStorageKey} from "../lib/demo-mode";
+import {demoMode, demoStorageKey, shopDemoUrl} from "../lib/demo-mode";
 import {googlePhotoSearchUrl} from "../../shared/product-photo-catalog";
 
 const $ = (s) => document.querySelector(s),
@@ -153,12 +155,15 @@ async function removeExpense(id) {
   S.dr = S.dr.filter((row) => row.id !== id);
   if (await save()) draw();
 }
+const systemTheme = matchMedia("(prefers-color-scheme: dark)");
+function isDarkTheme() {
+  const selected = document.documentElement.dataset.theme;
+  return selected ? selected === "dark" : systemTheme.matches;
+}
+
 function theme() {
-  const r = document.documentElement,
-    d = r.dataset.theme
-      ? r.dataset.theme == "dark"
-      : matchMedia("(prefers-color-scheme:dark)").matches;
-  r.dataset.theme = d ? "light" : "dark";
+  const r = document.documentElement;
+  r.dataset.theme = isDarkTheme() ? "light" : "dark";
   try {
     localStorage.setItem(demoStorageKey("pol-theme"), r.dataset.theme);
   } catch (e) {}
@@ -166,11 +171,9 @@ function theme() {
 }
 
 function renderThemeButton() {
-  const button = $("#ccThemeSetting");
-  if (!button) return;
-  const selected = document.documentElement.dataset.theme;
-  const dark = selected ? selected === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  button.setAttribute("aria-pressed", String(dark));
+  const dark = isDarkTheme();
+  $("#ccThemeSetting")?.setAttribute("aria-pressed", String(dark));
+  $("meta[name='theme-color']")?.setAttribute("content", dark ? "#0a1510" : "#eef8f0");
 }
 function toast(t, bad, quiet) {
   const m = $("#msg"),
@@ -223,7 +226,11 @@ function sum(a, b) {
       o.by[s.pay] = (o.by[s.pay] || 0) + t.r;
     });
   S.w.filter((w) => inR(w.ts, a, b)).forEach((w) => (o.w += w.v));
-  S.ex.filter((e) => inR(e.ts, a, b)).forEach((e) => (o.x += e.amt));
+  o.expenses = retailExpenses(S).filter((expense) => {
+    const date = expense.payrollDate ?? dk(expense.ts);
+    return date >= a && date <= b;
+  });
+  o.x = o.expenses.reduce((total, expense) => total + expense.amt, 0);
   o.oi = 0;
   S.oi.filter((e) => inR(e.ts, a, b)).forEach((e) => (o.oi += e.amt));
   o.g = o.r - o.c;
@@ -252,7 +259,7 @@ const NI = {
   cu: "👥",
   dr: "💰",
   ac: "📒",
-  hr: "🧑‍🌾",
+  hr: "👤",
   settings: "⚙️",
 };
 const NAV = [
@@ -295,12 +302,23 @@ function draw() {
         navO = !navO;
         draw();
       },
-    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${NAV.map((n, i) => `<button style="--i:${i}" ${n[0] === tab ? 'class="on" aria-current="page"' : ""} ${action("click", () => navigate(n[0]))}><span class="ic">${NI[n[0]]}</span><span>${n[1]}</span></button>`).join("")}</nav>`,
+    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${NAV.map((n, i) => `<button style="--i:${i}" ${n[0] === tab ? 'class="on" aria-current="page"' : ""} ${action("click", () => navigate(n[0]))}><span class="ic">${NI[n[0]]}</span><span>${n[1]}</span></button>`).join("")}
+    <a id="ccShopLink" class="nav-demo nav-shop" href="${demoMode ? shopDemoUrl : "/"}"><span aria-hidden="true">↗</span>${demoMode ? "Shop demo" : "Shop POS"}</a>
+    <a id="ccDemoLink" class="nav-demo" href="/coconut.html${demoMode ? "" : "?demo=1"}" data-active="${demoMode}"><span aria-hidden="true"></span>${demoMode ? "Exit demo" : "Open demo"}</a></nav>`,
   );
-  $("#tt").textContent = NAV.find((n) => n[0] == tab)[1];
+  const title = NAV.find((n) => n[0] === tab)[1];
+  const date = new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Asia/Colombo",
+  });
+  $("#ccWorkspace").classList.toggle("register-view", tab === "pos");
+  $("#tt").textContent = title;
+  $("#dt").textContent = date;
   mount(
     $("#v"),
-    VW[tab]() + (ed ? modal() : "") + (W ? wzM() : "") + (SO ? saleM() : ""),
+    VW[tab](title, date) + (ed ? modal() : "") + (W ? wzM() : "") + (SO ? saleM() : ""),
   );
   if (SO) {
     const i = $("#sp_");
@@ -312,12 +330,6 @@ function draw() {
     const i = $(".md input");
     if (i) i.focus();
   }
-  $("#dt").textContent = new Date().toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "Asia/Colombo",
-  });
   renderSoundButton();
   renderThemeButton();
   const hm = !!(ed || W || SO);
@@ -431,7 +443,7 @@ function vOv() {
  <div class="card"><h3>Payment breakdown (${L})</h3>${dn}</div>
  ${
    ovM
-     ? `<div class="grid">${st("Stock value (at cost)", "Rs. " + f(sv))}${st("Customer loans to collect", "Rs. " + f(rec), rec > 0 ? "ls" : "")}${st("Owed to suppliers", "Rs. " + f(pay))}${st("Cash in drawer", "Rs. " + f(drawer().bal))}${st("Low stock items", low.length, low.length ? "ls" : "")}${st("Wages owed to staff", "Rs. " + f(S.st.reduce((x, s) => x + Math.max(0, earn(s) - paid(s)), 0)))}</div>
+     ? `<div class="grid">${st("Stock value (at cost)", "Rs. " + f(sv))}${st("Customer loans to collect", "Rs. " + f(rec), rec > 0 ? "ls" : "")}${st("Owed to suppliers", "Rs. " + f(pay))}${st("Cash in drawer", "Rs. " + f(drawer().bal))}${st("Low stock items", low.length, low.length ? "ls" : "")}${st("Wages owed to staff", "Rs. " + f(totalWagesOwed()))}</div>
  <div class="card"><h3>Low stock</h3>${low.length ? low.map((p) => `<div>${E(p.n)} – <b class="ls">${q(p.stock)} ${E(p.u)}</b> (alert at ${q(p.min)})</div>`).join("") : '<div class="em">All stock levels are fine.</div>'}</div><button class="g" ${action(
    "click",
    () => {
@@ -450,53 +462,109 @@ let cart = [],
   mode = "Retail",
   cf = -1,
   qs = "",
+  sortProducts = "catalog",
   cust = "",
   disc = 0,
   pay = "Cash",
   hel = 0;
 let SO = null;
 function gridH() {
-  const L = S.p.filter(
+  const query = qs.trim().toLowerCase();
+  const products = S.p.filter(
     (p) =>
-      (cf < 0 || p.cat == S.cat[cf]) &&
-      p.n.toLowerCase().includes(qs.toLowerCase()),
+      (cf < 0 || p.cat === S.cat[cf]) && p.n.toLowerCase().includes(query),
   );
+  if (sortProducts === "name") products.sort((first, second) => first.n.localeCompare(second.n));
+  if (sortProducts === "stock") products.sort((first, second) => first.stock - second.stock);
   return (
-    L.map(
+    products.map(
       (p, i) =>
-        `<button class="tile" style="--i:${Math.min(i, 12)}" ${action(
-          "click",
-          () => {
-            return openSale(p.id);
-          },
-        )}><div class="im">${image(p)}</div><div class="tb"><b>${E(p.n)}</b><small>${p.stock <= p.min && p.min > 0 ? `<span class="lo">Low stock · ${q(p.stock)} left</span>` : `Stock ${q(p.stock)} ${E(p.u)}`}</small><div class="pr"><div><span class="pc" style="font-size:13px">Tap to sell</span><small>Per ${E(p.u)}</small></div><span class="pl">+</span></div></div></button>`,
-    ).join("") || '<div class="em">No products match.</div>'
+        `<button type="button" class="tile" style="--i:${Math.min(i, 12)}" aria-label="Sell ${E(p.n)}" aria-describedby="pos-stock-${E(p.id)}" ${action("click", () => openSale(p.id))}>
+          <span class="im">${image(p)}</span>
+          <span class="tb">
+            <b>${E(p.n)}</b>
+            <small id="pos-stock-${E(p.id)}">${p.stock <= p.min && p.min > 0 ? `<span class="lo">Low stock · ${q(p.stock)} left</span>` : `Stock ${q(p.stock)} ${E(p.u)}`}</small>
+            <span class="pr"><span class="pc">Enter price</span><span class="pl" aria-hidden="true">+</span></span>
+          </span>
+        </button>`,
+    ).join("") || '<div class="card pos-product-empty">No products match.</div>'
   );
 }
-function vPos() {
-  return `<div class="pos"><div><div class="bar"><input id="qs" placeholder="Search products…" value="${E(qs)}" ${action(
-    "input",
-    (_, element) => {
-      qs = element.value;
-      mount($("#tl"), gridH());
-    },
-  )}></div>
- <div class="chips">${[-1, ...S.cat.keys()]
-   .map(
-     (i) =>
-       `<button class="${i == cf ? "on" : ""}" ${action("click", () => {
-         cf = i;
-         draw();
-       })}>${i < 0 ? "All items" : E(S.cat[i])}</button>`,
-   )
-   .join("")}</div>
- <div class="tiles" id="tl">${gridH()}</div></div><div class="card" id="cart">${cartH()}</div></div>${
-   cart.length
-     ? `<button type="button" class="cbar${NL >= 0 ? " bump" : ""}" ${action("click", () => {
-         return $("#cart").scrollIntoView({ behavior: "smooth" });
-       })}><span>${cart.length} item(s) · Rs. ${f(cart.reduce((a, l) => a + l.q * l.pr, 0) - disc)}</span><b>View order ↓</b></button>`
-     : ""
- }`;
+
+function newOrder() {
+  if (cart.length && !window.confirm("Start a new order and discard the current draft?")) return;
+  cart = [];
+  cust = "";
+  disc = 0;
+  pay = "Cash";
+  hel = 0;
+  draw();
+  $("#qs").focus({preventScroll: true});
+}
+
+function heldOrders() {
+  return `<section class="card pos-held" id="pos-held" aria-labelledby="pos-held-title">
+    <h3 id="pos-held-title">Held bills</h3>
+    ${S.h.map((bill) => `<div class="pos-held-row">
+      <span>${dt(bill.ts)} · ${bill.cart.length} ${bill.cart.length === 1 ? "line" : "lines"}</span>
+      <div class="pos-actions">
+        <button type="button" class="g" ${action("click", () => resume(bill.id))}>Resume</button>
+        <button type="button" class="x" aria-label="Remove held bill from ${E(dt(bill.ts))}" ${action("click", () => removeHeld(bill.id))}>×</button>
+      </div>
+    </div>`).join("") || '<div class="em">No held bills.</div>'}
+  </section>`;
+}
+
+function vPos(title, date) {
+  return `<header class="pos-hero">
+    <div><h2>${E(title)}</h2><p>${E(date)}</p></div>
+    <div class="pos-actions">
+      <button type="button" id="pos-held-toggle" class="pos-hero-secondary" aria-controls="pos-held" aria-expanded="${Boolean(hel)}" ${action("click", () => {
+        hel = !hel;
+        draw();
+        $("#pos-held-toggle").focus({preventScroll: true});
+      })}>Held bills <span class="pos-hero-count">${S.h.length}</span></button>
+      <button type="button" class="b pos-new-order" ${action("click", newOrder)}><span aria-hidden="true">+</span> New order</button>
+    </div>
+  </header>
+  ${hel ? heldOrders() : '<div id="pos-held" hidden></div>'}
+  <div class="pos">
+    <section class="pos-products" aria-labelledby="pos-products-title">
+      <div class="pos-controls card">
+        <div class="pos-mode"><span>Selling mode</span><strong>${E(mode)}</strong></div>
+        <div class="pos-search">
+          <label for="qs">Search products</label>
+          <input id="qs" type="search" placeholder="Search by name" value="${E(qs)}" ${action("input", (_, element) => {
+            qs = element.value;
+            mount($("#tl"), gridH());
+          })}>
+        </div>
+        ${sel("pos-sort", "Sort products", [["catalog", "Catalog order"], ["name", "Name A–Z"], ["stock", "Lowest stock"]], sortProducts,
+          action("change", (_, element) => {
+            sortProducts = element.value;
+            mount($("#tl"), gridH());
+          }))}
+      </div>
+      <div class="chips pos-categories" role="group" aria-label="Product categories">${[-1, ...S.cat.keys()].map((i) =>
+        `<button type="button" class="${i === cf ? "on" : ""}" aria-pressed="${i === cf}" ${action("click", () => {
+          cf = i;
+          draw();
+        })}>${i < 0 ? "All items" : E(S.cat[i])}</button>`).join("")}
+      </div>
+      <header class="pos-products-head">
+        <h3 id="pos-products-title">Products</h3>
+        <div class="pos-actions">
+          <button type="button" class="g" ${action("click", () => wz("pc"))}>Add stock</button>
+          <button type="button" class="g" ${action("click", () => openP())}>Add product</button>
+        </div>
+      </header>
+      <div class="tiles" id="tl">${gridH()}</div>
+    </section>
+    <aside class="card pos-order" id="cart" aria-labelledby="pos-order-title">${cartH()}</aside>
+  </div>
+  ${cart.length ? `<button type="button" class="cbar${NL >= 0 ? " bump" : ""}" ${action("click", () => {
+    $("#cart").scrollIntoView({behavior: "smooth"});
+  })}><span>${cart.length} ${cart.length === 1 ? "line" : "lines"} · Rs. ${f(cart.reduce((a, l) => a + l.q * l.pr, 0) - disc)}</span><b>View order ↓</b></button>` : ""}`;
 }
 function openSale(id) {
   SO = id;
@@ -512,7 +580,7 @@ function saleM() {
       SO = null;
       draw();
     }
-  })}><div class="md" style="max-width:380px"><h3>${E(p.ic)} ${E(p.n)}</h3>
+  })}><div class="md" style="max-width:380px" role="dialog" aria-modal="true" aria-labelledby="pos-sale-title"><h3 id="pos-sale-title">${E(p.ic)} ${E(p.n)}</h3>
  <div class="mut" style="margin-bottom:10px">Stock ${q(p.stock)} ${E(p.u)}${inC ? " (in order: " + q(inC) + ")" : ""} · cost Rs. ${f(p.cost)}/${E(p.u)}${li ? " · last sold Rs. " + f(li.pr) : ""}</div>
  <div class="row">${inp(
    "sp_",
@@ -598,19 +666,19 @@ function cartH() {
       r += l.q * l.pr;
       c += l.q * p.cost;
       const lo = l.pr < p.cost;
-      return `<div class="ln${k == NL ? " new" : ""}" ${lo ? 'style="background:var(--lsb);border-radius:8px;padding:8px"' : ""}><div><b>${E(p.n)}</b><small>cost ${f(p.cost)}/${E(p.u)} · <span class="${cl(pf)}">${pf < 0 ? "<b>⚠ loss</b>" : "profit"} ${sg(pf)}</span></small></div><input type="number" step="any" value="${l.q}" ${action(
+      return `<div class="ln${k == NL ? " new" : ""}" ${lo ? 'style="background:var(--lsb);border-radius:8px;padding:8px"' : ""}><div><b>${E(p.n)}</b><small>cost ${f(p.cost)}/${E(p.u)} · <span class="${cl(pf)}">${pf < 0 ? "<b>⚠ loss</b>" : "profit"} ${sg(pf)}</span></small></div><input type="number" step="any" aria-label="Quantity for ${E(p.n)}" value="${l.q}" ${action(
         "change",
         (_, element) => {
           cart[k].q = +element.value;
           draw();
         },
-      )}><input type="number" step="any" value="${l.pr}" ${lo ? 'style="border-color:var(--ls);color:var(--ls)"' : ""} ${action(
+      )}><input type="number" step="any" aria-label="Price for ${E(p.n)}" value="${l.pr}" ${lo ? 'style="border-color:var(--ls);color:var(--ls)"' : ""} ${action(
         "change",
         (_, element) => {
           cart[k].pr = +element.value;
           draw();
         },
-      )}><button class="x" ${action("click", () => {
+      )}><button type="button" class="x" aria-label="Remove ${E(p.n)}" ${action("click", () => {
         cart.splice(k, 1);
         draw();
       })}>×</button></div>`;
@@ -618,34 +686,7 @@ function cartH() {
     .join("");
   const t = r - disc,
     pf = t - c;
-  return `<div style="display:flex;justify-content:space-between;align-items:center"><h3>Current order</h3><span><button class="g" ${action(
-    "click",
-    () => {
-      hel = !hel;
-      draw();
-    },
-  )}>Held (${S.h.length})</button> <button class="g" ${action("click", () => {
-    cart = [];
-    disc = 0;
-    draw();
-  })}>Clear</button></span></div>
- ${
-   hel
-     ? S.h
-         .map(
-           (h) =>
-             `<div class="tot"><span>${dt(h.ts)} · ${h.cart.length} items</span><span><button class="g" ${action(
-               "click",
-               () => {
-                 return resume(h.id);
-               },
-             )}>Resume</button><button class="x" ${action("click", () => {
-               return removeHeld(h.id);
-             })}>×</button></span></div>`,
-         )
-         .join("") || '<div class="em">No held bills.</div>'
-     : ""
- }
+  return `<header class="pos-order-head"><h3 id="pos-order-title">Current order</h3><span>${cart.length} ${cart.length === 1 ? "line" : "lines"}</span></header>
  ${sel(
    "cs",
    "Customer",
@@ -655,7 +696,7 @@ function cartH() {
      cust = element.value;
    })}`,
  )}
- ${cart.length ? rows : '<div class="em">Tap a product, then enter its selling price and count. Profit is worked out from that price.</div>'}
+ <div class="pos-order-items">${cart.length ? rows : '<div class="pos-order-empty">Select a product to start the order.</div>'}</div>
  ${inp(
    "ds",
    "Cart discount (Rs.)",
@@ -668,19 +709,19 @@ function cartH() {
  )}
  <div class="tot"><span>Subtotal</span><b>Rs. ${f(r)}</b></div><div class="tot"><span>Cost of goods</span><span>Rs. ${f(c)}</span></div>
  <div class="pv ${cart.length ? (pf < 0 ? "l" : "p") : ""}">${pf < 0 ? "Loss" : "Profit"} on this bill: Rs. ${sg(cart.length ? pf : 0)}</div>
- <div class="seg" style="margin-bottom:10px">${["Cash", "Loan"]
+ <div class="seg pos-payment-method" role="group" aria-label="Payment method">${["Cash", "Loan"]
    .map(
      (m) =>
-       `<button class="${m == pay ? "on" : ""}" ${action("click", () => {
+       `<button type="button" class="${m == pay ? "on" : ""}" aria-pressed="${m === pay}" ${action("click", () => {
          pay = m;
          draw();
        })}>${m}</button>`,
    )
    .join("")}</div>
- <div class="tot"><span class="big">Total</span><span class="big">Rs. ${f(t)}</span></div>
- <div class="row"><button class="b" ${action("click", () => {
+ <div class="tot pos-order-total"><span class="big">Total</span><span class="big">Rs. ${f(t)}</span></div>
+ <div class="pos-order-actions"><button type="button" class="b" ${action("click", () => {
    return charge();
- })}>Charge order</button><button class="b" ${action("click", () => charge(true))}>Charge &amp; print</button><button class="g" ${action(
+ })}>Charge order</button><button type="button" class="g" ${action("click", () => charge(true))}>Charge &amp; print</button><button type="button" class="g" ${action(
    "click",
    () => {
      return hold();
@@ -698,6 +739,7 @@ async function hold() {
   toast("Bill held");
 }
 async function resume(id) {
+  if (cart.length) return toast("Hold the current bill before resuming another.");
   const h = S.h.find((x) => x.id == id);
   if (!h) return;
   S.h = S.h.filter((x) => x != h);
@@ -1159,6 +1201,8 @@ async function repay(id) {
 function drawer() {
   return retailDrawer(S);
 }
+const drawerAction = (movement) =>
+  movement.t === "in" ? "Deposit" : movement.eff === "profit" ? "Profit withdrawal" : "Cash withdrawal";
 let drB = 0;
 function vDr() {
   const d = drawer(),
@@ -1166,21 +1210,18 @@ function vDr() {
     td = sum(t, t),
     m = sum(t.slice(0, 8) + "01", t);
   return `<div class="card" style="text-align:center"><small class="mut">Cash in drawer now</small><div class="big ${d.bal < 0 ? "ls" : "pf"}" style="font-size:34px">Rs. ${f(d.bal)}</div>
- <div class="row" style="margin-top:12px"><button class="b" ${action(
-   "click",
-   () => {
-     return wz("dr", { t: "in", _t: "in" }, 1);
-   },
- )}>+ Put money in</button><button class="g" ${action("click", () => {
-   return wz("dr", { t: "out", _t: "out" }, 1);
- })}>- Take money out</button></div></div>
+ <div class="row" style="margin-top:12px">
+   <button class="b" ${action("click", () => wz("dr", { t: "in" }))}>Deposit cash</button>
+   <button class="g" ${action("click", () => wz("dr", { t: "out", e: "cash" }))}>Withdraw cash</button>
+   <button class="g" ${action("click", () => wz("dr", { t: "out", e: "profit" }))}>Withdraw from profit</button>
+ </div></div>
  <div class="grid">${st("Net profit today", "Rs. " + sg(td.net), cl(td.net))}${st("Net profit this month", "Rs. " + sg(m.net), cl(m.net))}</div>
  <div class="card"><h3>Recent drawer entries</h3>${tbl(
-   ["Time", "Type", "Reason", "Effect", "Amount", ""],
+   ["Time", "Type", "Reason / note", "Effect", "Amount", ""],
    S.dr.slice(0, 40).map((x) => [
      dt(x.ts),
-     x.t == "in" ? "In" : "Out",
-     E(x.r),
+     drawerAction(x),
+     `<div class="drawer-entry-text">${E(x.r)}${x.note ? `<small class="mut">${E(x.note)}</small>` : ""}</div>`,
      x.eff == "profit"
        ? "Reduces profit"
        : x.eff == "income"
@@ -1223,6 +1264,22 @@ async function delDr(id) {
   toast("Entry removed");
 }
 /* Accounting */
+function accountingPayroll(from, to) {
+  const rows = S.st.map((worker) => {
+    const { earned, paid } = retailWageBalance(S, worker.id, to, from);
+    const { balance } = retailWageBalance(S, worker.id, to);
+    return { name: worker.n, earned, paid, balance };
+  }).filter((row) => row.earned || row.paid || row.balance);
+  return `<section class="card" aria-label="Staff payroll"><h3>Staff payroll</h3>
+    <p class="mut">Wages earned and paid within the selected dates. Balances are shown through ${E(to)}.</p>
+    ${from > to ? '<div class="em">Choose an end date on or after the start date.</div>' : tbl(
+      ["Employee", "Wages earned", "Wages paid", "Balance owed", "Advance"],
+      rows.map((row) => [
+        E(row.name), f(row.earned), f(row.paid), f(Math.max(0, row.balance)), f(Math.max(0, -row.balance)),
+      ]),
+    )}</section>`;
+}
+
 function vAc() {
   const o = sum(AR.a, AR.b),
     rin = S.rp
@@ -1245,14 +1302,16 @@ function vAc() {
       .reduce((a, d) => a + d.amt, 0),
     cin = o.by.Cash + rin + dI,
     cout = pout + o.x + dO;
-  const ee = S.ex.filter((e) => inR(e.ts, AR.a, AR.b));
+  const ee = o.expenses.sort((a, b) => b.ts - a.ts);
+  const wages = ee.filter((expense) => expense.cat === "Payroll")
+    .reduce((total, expense) => total + expense.amt, 0);
   return `<div class="card"><div class="row">${inp(
     "fa",
     "From",
     "date",
     AR.a,
     `${action("change", (_, element) => {
-      AR.a = element.value;
+      AR.a = element.value || TD();
       draw();
     })}`,
   )}${inp(
@@ -1261,12 +1320,13 @@ function vAc() {
     "date",
     AR.b,
     `${action("change", (_, element) => {
-      AR.b = element.value;
+      AR.b = element.value || TD();
       draw();
     })}`,
   )}</div></div>
- <div class="grid">${st("Revenue", "Rs. " + f(o.r))}${st("Cost of goods sold", "Rs. " + f(o.c))}${st("Gross profit", "Rs. " + sg(o.g), cl(o.g))}${st("Wastage loss", "Rs. " + f(o.w))}${st("Expenses & payroll", "Rs. " + f(o.x))}${st("Other income", "Rs. " + f(o.oi))}${st("Net profit", "Rs. " + sg(o.net), cl(o.net))}</div>
+ <div class="grid">${st("Revenue", "Rs. " + f(o.r))}${st("Cost of goods sold", "Rs. " + f(o.c))}${st("Gross profit", "Rs. " + sg(o.g), cl(o.g))}${st("Wastage loss", "Rs. " + f(o.w))}${st("Other expenses", "Rs. " + f(o.x - wages))}${st("Staff wages paid", "Rs. " + f(wages))}${st("Other income", "Rs. " + f(o.oi))}${st("Net profit", "Rs. " + sg(o.net), cl(o.net))}</div>
  <div class="grid">${st("Cash book – money in", "Rs. " + f(cin))}${st("Cash book – money out", "Rs. " + f(cout))}${st("Net cash movement", "Rs. " + sg(cin - cout), cl(cin - cout))}${st("Sales on loan (not yet received)", "Rs. " + f(o.by.Loan))}</div>
+ ${accountingPayroll(AR.a, AR.b)}
  <div class="card"><h3>Expenses</h3><div class="row">${inp("xd", "Description")}${sel(
    "xc",
    "Category",
@@ -1286,7 +1346,7 @@ function vAc() {
      E(e.d),
      E(e.cat),
      f(e.amt),
-     `<button class="x" ${action("click", () => {
+     e.staffPayment ? "" : `<button class="x" ${action("click", () => {
        return removeExpense(e.id);
      })}>×</button>`,
    ]),
@@ -1303,21 +1363,10 @@ async function addEx() {
 /* HR */
 let hrD = TD(),
   hrS = "";
-function earn(x) {
-  let a = 0;
-  for (const d in S.at) {
-    const v = S.at[d][x.id];
-    if (v) a += v.w || 0;
-  }
-  S.hk.forEach((h) => {
-    if (h.sid == x.id) a += h.amt;
-  });
-  return a;
-}
-const paid = (x) =>
-  S.wp.filter((p) => p.sid == x.id).reduce((a, p) => a + p.amt, 0);
+const wageBalance = (id) => retailWageBalance(S, id).balance;
+const totalWagesOwed = () => S.st.reduce((sum, worker) => sum + Math.max(0, wageBalance(worker.id)), 0);
 function vHr() {
-  const tot = S.st.reduce((a, x) => a + Math.max(0, earn(x) - paid(x)), 0);
+  const tot = totalWagesOwed();
   return `<div class="grid">${st("Total owed to staff", "Rs. " + f(tot), tot > 0 ? "ls" : "")}${st("Staff", S.st.length)}</div>
  <div class="card"><div class="row">${inp(
    "hd",
@@ -1335,9 +1384,9 @@ function vHr() {
    S.st.length
      ? S.st
          .map((x) => {
-           const b = earn(x) - paid(x),
+           const b = wageBalance(x.id),
              here = (S.at[hrD] || {})[x.id];
-           return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${E(x.n)}</b><small class="mut" style="display:block">${E(x.r || "Worker")} · Rs. ${f(x.dw)}/day · Rs. ${f(x.hr)}/nut</small></div><div style="text-align:right"><small class="mut">Balance owed</small><div class="big ${b < 0 ? "ls" : "pf"}">Rs. ${f(b)}</div></div></div>
+           return `<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${E(x.n)}</b><small class="mut" style="display:block">${E(x.r || "Worker")} · Rs. ${f(x.dw)}/day · Rs. ${f(x.hr)}/nut</small></div><div style="text-align:right"><small class="mut">${b < 0 ? "Advance paid" : "Balance owed"}</small><div class="big ${b > 0 ? "ls" : "pf"}">Rs. ${f(Math.abs(b))}</div></div></div>
  <div class="seg" style="margin-top:10px;flex-wrap:wrap"><button class="${here ? "on" : ""}" ${action(
    "click",
    () => {
@@ -1348,9 +1397,7 @@ function vHr() {
    () => {
      return wz("hk", { sid: x.id, r: x.hr || 0 });
    },
- )}>Husking</button><button ${action("click", () => {
-   return wz("pw", { sid: x.id, a: b > 0 ? q(b) : 0 });
- })}>Pay wages</button><button ${action("click", () => {
+ )}>Husking</button>${b > 0 ? `<button ${action("click", () => wz("pw", {sid:x.id, a:b, kind:"settlement"}, 1))}>Settle balance</button><button ${action("click", () => wz("pw", {sid:x.id, kind:"settlement"}))}>Pay part</button>` : `<button ${action("click", () => wz("pw", {sid:x.id, kind:"advance"}))}>Pay advance</button>`}<button ${action("click", () => {
    return editSt(x.id);
  })}>Edit rates</button><button ${action("click", () => {
    hrS = hrS == x.id ? "" : x.id;
@@ -1381,7 +1428,7 @@ function stmt(x) {
   S.wp
     .filter((p) => p.sid == x.id)
     .forEach((p) =>
-      L.push({ d: p.d, t: "Paid", a: -p.amt, k: "Wp", id: p.id }),
+      L.push({ d: p.d, t: p.kind === "advance" ? "Advance paid" : "Wages paid", a: -p.amt, k: "Wp", id: p.id }),
     );
   L.sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
   return `<div style="margin-top:12px">${tbl(
@@ -1509,25 +1556,10 @@ F.dr = {
   c: "Confirm",
   s: [
     {
-      q: () => "What do you want to do?",
-      h: () =>
-        ch("t", [
-          ["in", "Put money in", "Add cash to the drawer"],
-          ["out", "Take money out", "Remove cash from the drawer"],
-        ]),
-      sv: (d) => {
-        if (d._t != d.t) {
-          d.e = "";
-          d._t = d.t;
-        }
-        return d.t ? 0 : "Choose one";
-      },
-    },
-    {
       q: () =>
         W.d.t == "in"
           ? "How much are you putting in?"
-          : "How much are you taking out?",
+          : W.d.e === "profit" ? "How much are you taking from profit?" : "How much are you taking out?",
       h: () =>
         fl(
           "wa",
@@ -1545,39 +1577,24 @@ F.dr = {
     },
     {
       q: () => "What is the reason?",
-      h: () => fl("wr", "Reason", "r", "text"),
+      h: () => fl("wr", "Reason", "r", "text") +
+        `<div class="drawer-note-field"><label for="drawerNote">Note (optional)</label>
+          <textarea id="drawerNote" rows="2" maxlength="500">${E(W.d.note)}</textarea></div>`,
       sv: (d) => {
         d.r = V("wr").trim();
-        return d.r ? 0 : "The reason is required";
+        d.note = V("drawerNote").trim();
+        if (!d.r) return "The reason is required";
+        if (d.r.length > 2048) return "The reason can have up to 2,048 characters";
       },
     },
     {
-      q: () =>
-        W.d.t == "in"
-          ? "How should this count?"
-          : "Where should this come from?",
+      q: () => "How should this count?",
+      sk: (d) => d.t !== "in",
       h: () =>
-        W.d.t == "in"
-          ? ch("e", [
-              [
-                "cash",
-                "Drawer cash only",
-                "Opening cash or money you add. Profit stays the same.",
-              ],
-              ["income", "Other income", "Also adds to profit."],
-            ])
-          : ch("e", [
-              [
-                "profit",
-                "From profit",
-                "It is an expense. Profit and drawer cash both go down.",
-              ],
-              [
-                "cash",
-                "From drawer cash only",
-                "Owner transfer or bank deposit. Profit stays the same.",
-              ],
-            ]),
+        ch("e", [
+          ["cash", "Drawer cash only", "Opening cash or money you add. Profit stays the same."],
+          ["income", "Other income", "Also adds to profit."],
+        ]),
       sv: (d) => (d.e ? 0 : "Choose one"),
     },
     {
@@ -1585,9 +1602,10 @@ F.dr = {
       h: () => {
         const d = W.d;
         return rv([
-          ["Action", d.t == "in" ? "Put in" : "Take out"],
+          ["Action", drawerAction({t:d.t, eff:d.e})],
           ["Amount", "Rs. " + f(d.amt)],
           ["Reason", E(d.r)],
+          ...(d.note ? [["Note", E(d.note)]] : []),
           [
             "Effect",
             d.e == "profit"
@@ -1609,7 +1627,7 @@ F.dr = {
       return toast("Check available drawer cash");
     const id = uid(),
       ts = Date.now();
-    S.dr.unshift({ id, ts, t: d.t, amt: d.amt, r: d.r, eff: d.e });
+    S.dr.unshift({id, ts, t:d.t, amt:d.amt, r:d.r, eff:d.e, ...(d.note && {note:d.note})});
     if (d.t == "out" && d.e == "profit")
       S.ex.unshift({ id, ts, d: d.r, cat: "Drawer", amt: d.amt });
     if (d.t == "in" && d.e == "income")
@@ -1935,49 +1953,47 @@ F.pw = {
   s: [
     {
       q: () => "How much do you want to pay " + E(x_().n) + "?",
-      h: () =>
-        fl(
-          "pa",
-          "Amount (Rs.)",
-          "a",
-          0,
-          "Balance owed: Rs. " +
-            f(earn(x_()) - paid(x_())) +
-            ". You can pay any amount at any time.",
-        ),
+      h: () => fl("pa", "Amount (Rs.)", "a", 0, W.d.kind === "advance"
+        ? "The advance will be applied to future wages."
+        : "Balance owed: Rs. " + f(wageBalance(W.d.sid))),
       sv: (d) => {
-        d.a = N("pa");
-        return d.a > 0 ? 0 : "Enter an amount";
+        d.a = Math.round(N("pa") * 100) / 100;
+        return wagePaymentError(d);
       },
     },
     {
       q: () => "Check and confirm",
       h: () => {
-        const x = x_(),
-          b = earn(x) - paid(x),
-          a = W.d.a;
-        return (
-          rv([
-            ["Worker", E(x.n)],
-            ["Paying", "Rs. " + f(a)],
-            ["Balance after", "Rs. " + f(b - a)],
-          ]) +
-          (a > b
-            ? '<div class="pv l">This is more than the balance owed. The extra will show as an advance.</div>'
-            : "")
-        );
+        const balanceAfter = wageBalance(W.d.sid) - W.d.a;
+        return rv([
+          ["Worker", E(x_().n)],
+          [W.d.kind === "advance" ? "Advance from drawer" : "Payment from drawer", "Rs. " + f(W.d.a)],
+          [balanceAfter < 0 ? "Advance after payment" : "Balance after payment", "Rs. " + f(Math.abs(balanceAfter))],
+        ]);
       },
     },
   ],
   done: (d) => {
+    const error = wagePaymentError(d);
+    if (error) {
+      toast(error);
+      return;
+    }
     const x = x_(),
       id = uid(),
       ts = Date.now();
-    S.wp.unshift({ id, ts, d: TD(), sid: x.id, amt: d.a });
+    S.wp.unshift({ id, ts, d: dk(ts), sid: x.id, amt: d.a, kind: d.kind });
     S.ex.unshift({ id, ts, d: "Wages – " + x.n, cat: "Payroll", amt: d.a });
     return "Rs. " + f(d.a) + " paid to " + x.n;
   },
 };
+
+function wagePaymentError(payment) {
+  if (!(payment.a > 0)) return "Enter an amount greater than zero.";
+  if (payment.kind === "settlement" && payment.a > wageBalance(payment.sid)) return "Payment exceeds the balance owed.";
+  if (payment.a > drawer().bal + 1e-7) return "Only Rs. " + f(Math.max(0, drawer().bal)) + " is in the drawer.";
+  return "";
+}
 
 /* ---- Sound, motion & loading ---- */
 let lastTab = null,
@@ -2177,3 +2193,5 @@ document.addEventListener("forma-opening-done", () => {
 
 $("#sb").addEventListener("click", toggleSnd);
 $("#ccTheme").addEventListener("click", theme);
+renderThemeButton();
+systemTheme.addEventListener("change", renderThemeButton);

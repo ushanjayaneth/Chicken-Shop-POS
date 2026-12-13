@@ -1,6 +1,5 @@
 import {z} from 'zod';
-import type {Employee,Attendance,StaffTransaction,Payroll} from '../../../shared/staff.js';
-import {staffBalance} from '../../../shared/staff.js';
+import {payrollPaid,payrollPaymentPath,staffBalance,type Employee,type Attendance,type StaffTransaction,type Payroll,type PayrollPayment} from '../../../shared/staff.js';
 import type {Shift,Expense} from '../../../shared/types.js';
 import {now,uid,permitLocal,requireLocal,scopeLocal,type LocalRequest} from './types.js';
 import {businessDate} from '../../../shared/costing.js';
@@ -43,19 +42,36 @@ export async function handleStaff(request:LocalRequest):Promise<unknown|undefine
   await store.put('staffTransaction',row);await audit(request,body.branchId,'staff.account',`${person.name}: ${body.account} ${body.direction} ${body.amount}`);return {ok:true,transaction:row};
  }
  if(path==='/hr/payroll'&&method==='POST'){
-  const body=financial.extend({period:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),baseSalary:money,bonus:money.default(0),otherDeduction:money.default(0),advanceDeduction:money.default(0),loanDeduction:money.default(0)}).parse(request.body);
+  const body=financial.extend({period:z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),baseSalary:money,bonus:money.default(0),otherDeduction:money.default(0),advanceDeduction:money.default(0),loanDeduction:money.default(0),initialPayment:money.optional()}).parse(request.body);
   const person=await employee(request,body.employeeId,body.branchId);requireLocal(person.active,'This employee is inactive.',409);
   const payrollId=`payroll-${person.id}-${body.period}`;requireLocal(!await store.get('payroll',payrollId),'Salary has already been recorded for this employee and month.',409,'PAYROLL_EXISTS');
   const entries=await store.list<StaffTransaction>('staffTransaction',body.branchId);
   requireLocal(body.advanceDeduction<=staffBalance(entries,person.id,'advance')&&body.loanDeduction<=staffBalance(entries,person.id,'loan'),'A payroll recovery exceeds the employee balance.',409,'STAFF_OVERPAYMENT');
   const gross=body.baseSalary+body.bonus,net=gross-body.otherDeduction-body.advanceDeduction-body.loanDeduction;
   requireLocal(Number.isSafeInteger(gross)&&gross>0&&gross<=1_000_000_000&&net>=0,'Check salary and deduction amounts.');
-  if(body.method==='cash')await cash(request,body.branchId,-net);
-  const row:Payroll={id:payrollId,branchId:body.branchId,employeeId:person.id,employeeName:person.name,period:body.period,baseSalary:body.baseSalary,bonus:body.bonus,otherDeduction:body.otherDeduction,advanceDeduction:body.advanceDeduction,loanDeduction:body.loanDeduction,gross,net,method:body.method,reference:body.reference,note:body.note,createdAt:now(),createdBy:user.id};
+  const initialPayment=body.initialPayment??net;
+  requireLocal(initialPayment<=net,'Payment exceeds the net salary.',409,'PAYROLL_OVERPAYMENT');
+  if(body.method==='cash')await cash(request,body.branchId,-initialPayment);
+  const row:Payroll={id:payrollId,branchId:body.branchId,employeeId:person.id,employeeName:person.name,period:body.period,baseSalary:body.baseSalary,bonus:body.bonus,otherDeduction:body.otherDeduction,advanceDeduction:body.advanceDeduction,loanDeduction:body.loanDeduction,gross,net,method:body.method,reference:body.reference,note:body.note,createdAt:now(),createdBy:user.id,...(initialPayment<net?{initialPayment}:{})};
   await store.put('payroll',row);
   for(const [account,amount]of [['advance',body.advanceDeduction],['loan',body.loanDeduction]] as const)if(amount>0)await store.put<StaffTransaction>('staffTransaction',{id:`${payrollId}-${account}`,branchId:body.branchId,employeeId:person.id,account,direction:'repaid',amount,method:'payroll',payrollId,reference:body.period,note:'Recovered through monthly salary',createdAt:row.createdAt,createdBy:user.id});
   await store.put<Expense>('expense',{id:`${payrollId}-expense`,branchId:body.branchId,category:'Staff salaries',description:`Salary: ${person.name} / ${body.period}`,amount:gross,paymentMethod:'payroll',createdAt:row.createdAt,createdBy:user.id});
-  await audit(request,body.branchId,'payroll.paid',`${person.name}: ${body.period} net ${net}`);return {ok:true,payroll:row};
+  await audit(request,body.branchId,initialPayment===net?'payroll.paid':'payroll.recorded',`${person.name}: ${body.period} net ${net}, paid ${initialPayment}`);return {ok:true,payroll:row};
+ }
+ const paymentMatch=path.match(payrollPaymentPath);
+ if(paymentMatch&&method==='POST'){
+  const body=financial.omit({employeeId:true}).extend({amount:money.positive()}).parse(request.body);
+  await scopeLocal(store,user,body.branchId);
+  const payroll=await store.get<Payroll>('payroll',paymentMatch[1]);
+  requireLocal(payroll&&payroll.branchId===body.branchId,'Salary record not found in this branch.',404);
+  const payments=await store.list<PayrollPayment>('payrollPayment',body.branchId);
+  const balance=payroll!.net-payrollPaid(payroll!,payments);
+  requireLocal(body.amount<=balance,'Payment exceeds the outstanding salary balance.',409,'PAYROLL_OVERPAYMENT');
+  if(body.method==='cash')await cash(request,body.branchId,-body.amount);
+  const payment:PayrollPayment={id:uid('salary-payment'),branchId:body.branchId,payrollId:payroll!.id,amount:body.amount,method:body.method,reference:body.reference,note:body.note,createdAt:now(),createdBy:user.id};
+  await store.put('payrollPayment',payment);
+  await audit(request,body.branchId,'payroll.payment',`${payroll!.employeeName}: ${payroll!.period} paid ${body.amount}`);
+  return {ok:true,payment,balance:balance-body.amount};
  }
  return undefined;
 }

@@ -15,6 +15,7 @@ import {
   CheckCheck,
   ChevronRight,
   ClipboardList,
+  FlaskConical,
   Grid2X2,
   History,
   LayoutDashboard,
@@ -790,6 +791,10 @@ function WorkspaceApp() {
                 setTimeout(()=>URL.revokeObjectURL(url),1000);
               } catch(error){notify((error as Error).message,'error');}
             }}><History size={17}/><span>Previous shop records</span></button>}
+            <a className="nav-item workspace-switch shop-demo-link" href={demoMode?'/':shopDemoUrl}
+              title={demoMode?'Back to live Shop POS':'Open demo'}>
+              <FlaskConical size={17}/><span>{demoMode?'Demo · Back to live':'Open demo'}</span>
+            </a>
             <div className="hub-status">
               <i className={`status-dot ${!hubOnline ? "offline" : ""}`} />
               <span>
@@ -921,7 +926,6 @@ function WorkspaceApp() {
             )}
           </header>
           <div className="workspace workspace-motion">
-            {demoMode&&<div className="notice-banner"><strong>Demo</strong><span>Sample data · saved offline on this device</span><a href="/">Back to live Shop POS</a></div>}
             {sharedCloudSource()&&(data.sync.cloudOnline===false||data.sync.pending>0)&&<div className="notice-banner" role="status"><WifiOff size={16}/><span>{data.sync.cloudOnline===false?'Working offline. Bills, payments and receipts are saved on this device.':'Your saved bills are uploading.'} {data.sync.pending>0?`${data.sync.pending} saved updates waiting to sync. `:''}They upload automatically when this app can reach the cloud.{data.sync.lastError?` ${data.sync.lastError}`:''}</span></div>}
             {!hubOnline && (
               <div className="notice-banner">
@@ -952,7 +956,6 @@ function WorkspaceApp() {
               </span>
               <span>
                 {chickenShop.name} <i style={{ opacity: 0.4 }}>·</i> v0.1.0
-                {!demoMode&&<a className="button button-ghost button-small workspace-switch" href={shopDemoUrl}>Open demo</a>}
                 {page === 'settings' && <img className="settings-forma-mark" src="/images/coconut/forma-mark.png" alt="FORMA Software" width="36" height="41" />}
               </span>
             </div>

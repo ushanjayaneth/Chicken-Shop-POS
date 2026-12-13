@@ -3,6 +3,7 @@ import {useOverviewRing} from "../lib/overview-ring";
 import DrawerMovements from "../components/DrawerMovements";
 import PhotoPicker, {type PhotoPickerHandle} from '../components/PhotoPicker';
 import ProfitSummary from '../components/ProfitSummary';
+import PayrollAccounting from '../components/PayrollAccounting';
 import WastageLog from '../components/WastageLog';
 import {SupplierAccounts,ExpiryAlerts} from '../components/RetailAccounts';
 import {apiResponse} from '../lib/api';
@@ -1387,8 +1388,8 @@ export default function Management({ page }: { page: Page }) {
         <div>
           <h2>Income & expense statement</h2>
           <p>
-            Download recorded cash flow, including customer collections and
-            refunds.
+            Download recorded cash flow, including customer collections,
+            refunds and salary payments.
           </p>
         </div>
       </div>
@@ -1436,6 +1437,7 @@ export default function Management({ page }: { page: Page }) {
       {page === "purchases" && <SupplierAccounts/>}
       {(page === "inventory" || page === "overview") && <ExpiryAlerts/>}
       {(page === "reports" || page === "finance") && financialDownloads}
+      {(page === "reports" || page === "finance") && <PayrollAccounting key={branchId} data={data} />}
       {page === "settings" && <WorkspacePreferences />}
       {page === "inventory" && <WastageLog/>}
       {["overview","finance","reports"].includes(page)&&<ProfitSummary data={data} animateOverview={page === "overview"}/>}
@@ -2288,7 +2290,7 @@ export default function Management({ page }: { page: Page }) {
                   <tr>
                     <th>{"Expense"}</th>
                     <th>{"Category"}</th>
-                    <th>{"Paid by"}</th>
+                    <th>{"Source"}</th>
                     <th>{"Amount"}</th>
                     <th>{"Date & time"}</th>
                   </tr>
@@ -2315,7 +2317,7 @@ export default function Management({ page }: { page: Page }) {
                         </td>
                         <td>
                           <span className="role-label">
-                            {expense.paymentMethod}
+                            {expense.paymentMethod === "payroll" ? "Payroll" : expense.paymentMethod}
                           </span>
                         </td>
                         <td>

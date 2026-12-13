@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { z, ZodError } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import {drawerDelta, drawerMovementInput, type DrawerMovement} from '../shared/drawer-movements.js';
+import {drawerDelta, drawerMovementInput, drawerProfitRoles, type DrawerMovement} from '../shared/drawer-movements.js';
 import type { User, Role, StaffMember, Branch, MenuItem, Order, InventoryItem, StockMovement, DiningTable, Customer, Settings, Shift, Supplier, SupplierPayment, Snapshot, SyncState, ProductionBatch, Purchase, Expense, AuditEvent, Category, Recipe } from '../shared/types';
 import { isWeightedUnit, lineAmount, validSaleQuantity, salePrice } from '../shared/retail';
 import { Store, ApiError, requireThat, now, uid, sha } from './database';
@@ -193,6 +193,7 @@ export async function createApp(options: AppOptions = {}) {
     const maySeeCosts=isManagement||['storekeeper','accountant'].includes(user.role);
     const snapshot:Snapshot={
       employees:isManagement||user.role==='accountant'?store.list('employee',branchId):[],attendance:isManagement||user.role==='accountant'?store.list('attendance',branchId):[],staffTransactions:isManagement||user.role==='accountant'?store.list('staffTransaction',branchId):[],payroll:isManagement||user.role==='accountant'?store.list('payroll',branchId):[],
+      payrollPayments:isManagement||user.role==='accountant'?store.list('payrollPayment',branchId):[],
       user,branches:store.list<Branch>('branch').filter(x=>user.role==='owner'||x.id===user.branchId),branch:store.get<Branch>('branch',branchId)!,
       categories:store.list<Category>('category'),menu:store.list<MenuItem>('menu').map(x=>maySeeCosts?x:{...x,cost:0}),recipes:isStore?store.list<Recipe>('recipe'):[],
       tables:store.list<DiningTable>('table',branchId),orders:sales.includes(user.role)||user.role==='kitchen'||isFinance?store.list<Order>('order',branchId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],
@@ -447,6 +448,7 @@ export async function createApp(options: AppOptions = {}) {
     permit(user, finance);
     const {id: shiftId} = z.object({id}).parse(request.params);
     const {commandId, ...details} = drawerMovementInput.parse(request.body);
+    if (details.purpose) permit(user, drawerProfitRoles);
     const existing = store.get<Shift>('shift', shiftId);
     requireThat(existing, 'Shift not found.', 404);
     scoped(user, existing.branchId);

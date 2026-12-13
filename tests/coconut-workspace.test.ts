@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {applyCoconutCommand, buildCoconutCommand, coconutSnapshot, publicSnapshot} from '../shared/coconut/workspace.mjs';
+import {retailDrawer, retailExpenses, retailView, retailWageBalance} from '../shared/coconut/retail.mjs';
 import {createCoconutHandler} from '../server/coconut.js';
 import {createMonitorHandler} from '../server/monitor/handler.js';
 import {MemoryMonitorStore} from '../server/monitor/store.js';
@@ -100,6 +101,81 @@ test('parallel Coconut retail withdrawals cannot spend the same drawer cash', ()
   ], id);
   const first = applyCoconutCommand(funded, withdrawal('retail-withdrawal-one')).snapshot;
   assert.throws(() => applyCoconutCommand(first, withdrawal('retail-withdrawal-two')), /Available drawer cash changed/);
+});
+
+test('Coconut drawer entries keep notes and distinguish profit spending from drawer transfers', () => {
+  const empty = coconutSnapshot({}, {});
+  const deposit = {id:'deposit', ts:1, t:'in', amt:100, eff:'cash', r:'Opening change', note:'Small bills'};
+  const cash = {id:'cash', ts:2, t:'out', amt:20, eff:'cash', r:'Bank deposit', note:'Bag 17'};
+  const profit = {id:'profit', ts:3, t:'out', amt:30, eff:'profit', r:'Owner withdrawal', note:'Monthly draw'};
+  const post = (snapshot: typeof empty, row: typeof deposit, extra: Parameters<typeof buildCoconutCommand>[1] = []) =>
+    buildCoconutCommand(snapshot,[{path:'retail/dr/'+row.id,type:'set',data:row},...extra],'movement-'+row.id);
+
+  assert.throws(() => applyCoconutCommand(empty, post(empty, {...deposit,r:'  '})), /Invalid coconut retail record/);
+  assert.throws(() => applyCoconutCommand(empty, post(empty, {...deposit,note:'x'.repeat(501)})), /Invalid coconut retail record/);
+  const funded = applyCoconutCommand(empty, post(empty, deposit)).snapshot;
+  const transferred = applyCoconutCommand(funded, post(funded, cash)).snapshot;
+  const withdrawal = post(transferred, profit, [
+    {path:'retail/ex/profit',type:'set',data:{id:'profit',ts:3,d:profit.r,cat:'Drawer',amt:profit.amt}},
+  ]);
+  const withdrawn = applyCoconutCommand(transferred, withdrawal).snapshot;
+  assert.equal(applyCoconutCommand(withdrawn, withdrawal).replayed, true);
+  const state = retailView(publicSnapshot(withdrawn));
+  assert.deepEqual(state.dr, [profit, cash, deposit]);
+  assert.equal(retailDrawer(state).bal, 50);
+  assert.deepEqual(retailExpenses(state).map(row=>row.amt), [30]);
+});
+
+test('Coconut wage payments count once in expenses and the drawer even without a mirrored expense', () => {
+  const state = retailView({retail:{
+    st:{worker:{id:'worker',n:'Worker Name',r:'',dw:500,hr:0}},
+    wp:{
+      paired:{id:'paired',ts:2,d:'2026-11-19',sid:'worker',amt:150},
+      unpaired:{id:'unpaired',ts:3,d:'2026-11-19',sid:'worker',amt:250},
+    },
+    ex:{
+      paired:{id:'paired',ts:2,d:'Wages – Worker Name',cat:'Payroll',amt:150},
+      rent:{id:'rent',ts:4,d:'Shop rent',cat:'Rent',amt:100},
+    },
+    dr:{float:{id:'float',ts:1,t:'in',amt:1000,eff:'cash',r:'Opening float'}},
+  }});
+  const expenses = retailExpenses(state);
+  assert.deepEqual(expenses.filter(row=>row.staffPayment).map(row=>[row.d,row.amt]),[
+    ['Wages – Worker Name',250],['Wages – Worker Name',150],
+  ]);
+  assert.equal(expenses.length,3);
+  assert.equal(retailDrawer(state).bal,500);
+});
+
+test('Coconut wage accounting includes earned wages and earlier balances at the end of the selected day', () => {
+  const state = retailView({retail:{
+    at:{earlier:{d:'2026-11-18',sid:'worker',w:100}},
+    hk:{husking:{id:'husking',ts:1,d:'2026-11-19',sid:'worker',n:1,r:1.005,amt:1.005}},
+    wp:{payment:{id:'payment',ts:2,d:'2026-11-19',sid:'worker',amt:40}},
+  }});
+  assert.deepEqual(retailWageBalance(state,'worker','2026-11-19','2026-11-19'),{earned:1.01,paid:40,balance:-38.99});
+  assert.deepEqual(retailWageBalance(state,'worker','2026-11-19'),{earned:101.01,paid:40,balance:61.01});
+});
+
+test('Coconut partial wages and full settlement reconcile drawer cash and reject a second settlement', () => {
+  const now=Date.now();
+  const original={...coconutSnapshot({},{}),retail:{
+    st:{worker:{id:'worker',n:'Worker Name',r:'',dw:500,hr:0}},
+    at:{'2026-11-19_worker':{d:'2026-11-19',sid:'worker',w:500}},
+    dr:{deposit:{id:'deposit',ts:now,t:'in',amt:900,eff:'cash',r:'Opening cash'}},
+  }};
+  const wage=(snapshot:typeof original,id:string,amount:number,kind='settlement')=>buildCoconutCommand(snapshot,[
+    {path:'retail/wp/'+id,type:'set',data:{id,ts:now,d:'2026-11-19',sid:'worker',amt:amount,kind}},
+    {path:'retail/ex/'+id,type:'set',data:{id,ts:now,d:'Wages – Worker Name',amt:amount,cat:'Payroll'}},
+  ],id);
+  const partial=applyCoconutCommand(original,wage(original,'partial-wages',200)).snapshot as typeof original;
+  const settle=wage(partial,'settle-wages',300);
+  const final=applyCoconutCommand(partial,settle).snapshot as typeof original;
+  assert.equal(applyCoconutCommand(final,settle).replayed,true);
+  assert.throws(()=>applyCoconutCommand(final,wage(partial,'other-device-settle',300)),/outstanding wage balance changed/);
+  assert.throws(()=>applyCoconutCommand(final,wage(final,'unfunded-advance',401,'advance')),/Available drawer cash changed/);
+  assert.equal(retailDrawer(retailView(final)).bal,400);
+  assert.equal(retailExpenses(retailView(final)).reduce((sum,expense)=>sum+expense.amt,0),500);
 });
 
 test('shop and Coconut sessions do not grant access to the other workspace', async () => {

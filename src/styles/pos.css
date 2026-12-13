@@ -1908,3 +1908,202 @@
   .category-tabs { padding-block: 5px; }
   .menu-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+.pos-heading-title, .order-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.pos-heading-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border: 1px solid #ffffff57;
+  border-radius: 16px;
+  background: #0e071525;
+}
+.pos-heading-title p {
+  color: #eee0fa;
+  font-size: .96rem;
+  margin-top: 4px;
+}
+.order-panel-title > svg {
+  flex: none;
+}
+.order-panel-reference {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.catalog-toolbar, .catalog-tools {
+  gap: 10px;
+}
+.catalog-toolbar .catalog-tools {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+.catalog-toolbar .price-mode-switch {
+  flex: none;
+  min-height: 42px;
+}
+.catalog-toolbar .price-mode-switch > button {
+  justify-content: center;
+  padding-inline: 10px;
+}
+.catalog-tools .sort-select {
+  flex: none;
+}
+.catalog-title {
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 8px;
+  margin: 8px 0 12px;
+}
+.catalog-title h2 {
+  flex-wrap: wrap;
+}
+.catalog-title-icon {
+  flex: none;
+  color: var(--mint);
+}
+.pos-catalog-actions {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.catalog-view-switch {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel-raised);
+}
+.catalog-view-switch .icon-button {
+  border-color: transparent;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+.pos-catalog-actions > .button {
+  min-height: 39px;
+}
+.menu-grid.catalog-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.catalog-list .product-card {
+  grid-template-columns: clamp(70px, 12%, 110px) minmax(0, 1fr);
+  min-height: 80px;
+}
+.catalog-list .product-info {
+  padding: 9px 13px;
+}
+.product-price-details .product-price {
+  display: block;
+  margin-bottom: 2px;
+}
+.order-customer-row {
+  margin: 12px 20px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel-raised);
+}
+.order-customer-row .customer-select {
+  flex: 1;
+  max-width: none;
+  padding: 8px 4px;
+  font-size: 12px;
+}
+
+@media (min-width: 1025px) {
+  .pos-layout {
+    grid-template-columns: minmax(0, 1fr) clamp(318px, 26vw, 478px);
+    gap: clamp(16px, 1.6vw, 28px);
+  }
+  .page-heading.pos-heading {
+    min-height: clamp(128px, 9vw, 166px);
+  }
+  .catalog-title {
+    margin-top: 11px;
+  }
+  .catalog-toolbar .price-mode-switch > button {
+    font-size: 12px;
+  }
+  .catalog-toolbar .search-input, .catalog-toolbar .sort-select {
+    height: 44px;
+  }
+  .catalog .category-tab {
+    min-height: 42px;
+    padding-inline: 12px;
+    font-size: 11px;
+  }
+  .catalog .menu-grid:not(.catalog-list) {
+    grid-template-columns: repeat(auto-fill, minmax(min(156px, 100%), 1fr));
+    gap: 12px;
+  }
+  .menu-grid:not(.catalog-list) .product-card {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .menu-grid:not(.catalog-list) .product-image-wrap {
+    aspect-ratio: 1.72;
+    border-radius: 12px 12px 0 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .menu-grid:not(.catalog-list) .product-image-wrap img {
+    object-fit: contain;
+  }
+  .menu-grid:not(.catalog-list) .product-info {
+    justify-content: flex-start;
+    padding: 10px 11px;
+  }
+  .menu-grid:not(.catalog-list) .product-info h3 {
+    font-size: 13px;
+    margin-bottom: 3px;
+  }
+  .menu-grid:not(.catalog-list) .product-bottom {
+    margin-top: auto;
+    padding-top: 9px;
+  }
+  .product-card .product-add {
+    width: 37px;
+    height: 37px;
+    border-radius: 10px;
+  }
+}
+
+@media (min-width: 1650px) {
+  .catalog .menu-grid:not(.catalog-list) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .pos-heading-title {
+    gap: 8px;
+  }
+  .pos-heading-icon {
+    width: 39px;
+    height: 39px;
+    border-radius: 10px;
+  }
+  .pos-heading-icon > svg {
+    width: 21px;
+  }
+  .pos-heading-title p {
+    font-size: 10px;
+  }
+  .catalog-toolbar, .catalog-tools {
+    gap: 6px;
+  }
+  .catalog-toolbar .catalog-tools {
+    flex-basis: 100%;
+  }
+}

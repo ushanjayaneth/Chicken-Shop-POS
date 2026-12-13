@@ -7,6 +7,7 @@ import {recordKey,type Projection} from './store.js';
 import {catalogKinds,mergeCatalogFields,sameCatalogValue,validateCatalogRecord,validateMovement} from './offline-catalog.js';
 import {assertMediaPayload} from '../../shared/media.js';
 import { lineAmount, validSaleQuantity } from '../../shared/retail.js';
+import {payrollPaid,payrollPaymentPath,type Payroll,type PayrollPayment} from '../../shared/staff.js';
 
 const identifier=z.string().min(1).max(160);
 const row=z.record(z.string(),z.unknown());
@@ -70,14 +71,15 @@ function validateOrder(value:Record<string,unknown>,allowOverpayment=false) {
   check(Number.isSafeInteger(value.version)&&Number(value.version)>0,'Offline bill version is invalid.','INVALID_OFFLINE_RECORD');
 }
 
-const allowedKinds=new Set(['drawerMovement','order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','supplierPayment','purchase','production','media','employee','attendance','staffTransaction','payroll']);
-const appendKinds=new Set(['drawerMovement','movement','credit','audit','expense','refund','purchase','production','media','supplierPayment','staffTransaction','payroll']);
+const allowedKinds=new Set(['drawerMovement','order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','supplierPayment','purchase','production','media','employee','attendance','staffTransaction','payroll','payrollPayment']);
+const appendKinds=new Set(['drawerMovement','movement','credit','audit','expense','refund','purchase','production','media','supplierPayment','staffTransaction','payroll','payrollPayment']);
 const orderMutable=['payments','paid','refunded','paymentStatus','status','updatedAt','version','customerId'];
 function commandKinds(path:string):Set<string> {
   if(path.startsWith('/hr/employees'))return new Set(['employee','audit']);
   if(path==='/hr/attendance')return new Set(['attendance','audit']);
   if(path==='/hr/transactions')return new Set(['staffTransaction','shift','audit']);
   if(path==='/hr/payroll')return new Set(['payroll','staffTransaction','expense','shift','audit']);
+  if(payrollPaymentPath.test(path))return new Set(['payrollPayment','shift','audit']);
   if(path==='/media')return new Set(['media','audit']);
   if(path.startsWith('/categories'))return new Set(['category','audit']);
   if(/^\/menu\/[^/]+\/recipe$/.test(path))return new Set(['recipe','audit']);
@@ -155,6 +157,8 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
     }
   }
   const drawerMatch=path.match(drawerMovementPath);
+  const salaryPaymentMatch=path.match(payrollPaymentPath);
+  if(salaryPaymentMatch)check(input.changes.filter(effect=>effect.kind==='payrollPayment').length===1,'A salary payment must record a single payment.','INVALID_OFFLINE_RECORD');
   const branchCash=new Map<string,number>();
   const cash=(branchId:string|null,amount:number)=>{if(branchId)branchCash.set(branchId,(branchCash.get(branchId)??0)+amount);};
   for(const effect of input.changes){
@@ -167,7 +171,8 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
     if(effect.kind==='expense'&&after.paymentMethod==='cash')cash(effect.branchId,-money(after.amount,'Expense amount'));
     if(effect.kind==='supplierPayment'&&after.method==='cash')cash(effect.branchId,-money(after.amount,'Supplier payment amount'));
     if(effect.kind==='staffTransaction'&&after.method==='cash')cash(effect.branchId,(after.direction==='issued'?-1:1)*money(after.amount,'Staff account amount'));
-    if(effect.kind==='payroll'&&after.method==='cash'&&Number(after.net)>0)cash(effect.branchId,-money(after.net,'Net salary'));
+    if(effect.kind==='payroll'&&after.method==='cash'&&Number(after.initialPayment??after.net)>0)cash(effect.branchId,-money(after.initialPayment??after.net,'Salary payment'));
+    if(effect.kind==='payrollPayment'&&after.method==='cash')cash(effect.branchId,-money(after.amount,'Salary payment'));
     if(effect.kind==='refund'&&after.method==='cash')cash(effect.branchId,-money(after.amount,'Refund amount'));
     if(effect.kind==='movement')check(input.changes.some(value=>value.kind==='inventory'&&value.id===after.itemId),'A stock movement is missing its inventory change.','INVALID_OFFLINE_RECORD');
   }
@@ -179,7 +184,8 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
       shift.before?.status==='open'&&shift.after?.status==='open',
       'A cash movement requires a reason and exactly one open drawer change.', 'INVALID_OFFLINE_RECORD');
     if(!record.success||!shift||!shift.before||!shift.after)throw new Error('Invalid drawer movement.');
-    check(record.data.shiftId===shift.id&&record.data.branchId===shift.branchId&&record.data.reason===movement?.after?.reason,
+    check(record.data.shiftId===shift.id&&record.data.branchId===shift.branchId&&
+      record.data.reason===movement?.after?.reason&&record.data.note===movement?.after?.note,
       'The cash movement does not match this drawer.', 'INVALID_OFFLINE_RECORD');
     immutable(shift.before,shift.after,['expectedCash'],'A cash movement cannot edit the shift.');
     check(Number.isSafeInteger(shift.before.expectedCash)&&Number.isSafeInteger(shift.after.expectedCash)&&
@@ -418,6 +424,12 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
       const expense=input.changes.find(row=>row.kind==='expense'&&row.id===`${effect.id}-expense`);
       check(expense?.after?.amount===value.gross&&expense?.after?.paymentMethod==='payroll','The payroll salary expense is missing or does not balance.','INVALID_OFFLINE_RECORD');
       for(const account of ['advance','loan']){const amount=Number(value[account==='advance'?'advanceDeduction':'loanDeduction']);const recovered=input.changes.filter(row=>row.kind==='staffTransaction'&&row.after?.payrollId===effect.id&&row.after?.account===account).reduce((sum,row)=>sum+Number(row.after!.amount),0);check(recovered===amount,'A payroll recovery is missing or duplicated.','INVALID_OFFLINE_RECORD');}
+    }
+    if(effect.kind==='payrollPayment'){
+      const salary=get('payroll',String(value.payrollId)) as unknown as Payroll|undefined;
+      check(salary&&salary.id===salaryPaymentMatch?.[1]&&salary.branchId===effect.branchId,'The salary for this payment is missing or in another branch.','INVALID_OFFLINE_RECORD');
+      const payments=Object.values(projection.records).filter(row=>row.kind==='payrollPayment'&&row.branchId===effect.branchId).map(row=>row.value as unknown as PayrollPayment);
+      check(payrollPaid(salary!,payments)<=salary!.net,'The payment exceeds the outstanding salary balance. Review the pending payment.','PAYROLL_OVERPAYMENT');
     }
     if(effect.kind==='production'){
       const target=input.changes.find(row=>row.kind==='inventory'&&row.after?.menuItemId===value.menuItemId&&Number(row.after!.quantity)>Number(row.before?.quantity));

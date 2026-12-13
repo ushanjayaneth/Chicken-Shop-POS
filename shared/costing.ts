@@ -80,6 +80,7 @@ export interface ProfitReport {
   operatingExpenses: number;
   excludedInventoryExpenses: number;
   operatingProfit: number;
+  profitWithdrawals: number;
   refundedNetSales: number;
   outstanding: number;
   loanSummary: LoanSummary | null;
@@ -135,8 +136,8 @@ export function isInventoryExpense(expense: Pick<Expense, 'category'>): boolean 
 /** Confirmed-bill basis, including credit/unpaid bills. Refunds restate the original bill date.
  * No inventory restock exists on refunds/cancellations, so the consumed cost stays recorded.
  */
-export function profitability(data: Pick<Snapshot, 'branch' | 'menu' | 'recipes' | 'inventory' | 'orders' | 'expenses'> & Partial<Pick<Snapshot, 'creditEntries' | 'customers'>> & {stockMovements?:StockMovement[]}, from: string, to = from): ProfitReport {
-  const report: ProfitReport = { from, to, wastageCost: 0, netSales: 0, costOfSales: 0, grossProfit: 0, margin: 0, cancelledCost: 0, operatingExpenses: 0, excludedInventoryExpenses: 0, operatingProfit: 0, refundedNetSales: 0, outstanding: 0, loanSummary: summarizeLoans(data.creditEntries, data.customers, data.branch.id, from, to), estimatedLines: 0, missingCostLines: 0, bills: 0, products: [], daily: [] };
+export function profitability(data: Pick<Snapshot, 'branch' | 'menu' | 'recipes' | 'inventory' | 'orders' | 'expenses'> & Partial<Pick<Snapshot, 'creditEntries' | 'customers' | 'drawerMovements'>> & {stockMovements?:StockMovement[]}, from: string, to = from): ProfitReport {
+  const report: ProfitReport = { from, to, wastageCost: 0, netSales: 0, costOfSales: 0, grossProfit: 0, margin: 0, cancelledCost: 0, operatingExpenses: 0, excludedInventoryExpenses: 0, operatingProfit: 0, profitWithdrawals: 0, refundedNetSales: 0, outstanding: 0, loanSummary: summarizeLoans(data.creditEntries, data.customers, data.branch.id, from, to), estimatedLines: 0, missingCostLines: 0, bills: 0, products: [], daily: [] };
   const products = new Map<string, ProductProfit>();
   const days = new Map<string, ProfitReport['daily'][number]>();
   const dayRow = (date: string) => {
@@ -195,6 +196,11 @@ export function profitability(data: Pick<Snapshot, 'branch' | 'menu' | 'recipes'
     const cost = movement.totalCost ?? 0;
     report.wastageCost += cost; dayRow(date).wastageCost += cost;
   }
+  for (const movement of data.drawerMovements ?? []) {
+    if (movement.direction !== 'out' || movement.purpose !== 'profit-withdrawal' || movement.branchId !== data.branch.id) continue;
+    const date = businessDate(movement.createdAt);
+    if (date >= from && date <= to) report.profitWithdrawals += movement.amount;
+  }
   report.grossProfit = report.netSales - report.costOfSales;
   report.margin = report.netSales > 0 ? report.grossProfit / report.netSales * 100 : 0;
   report.operatingProfit = report.grossProfit - report.cancelledCost - report.wastageCost - report.operatingExpenses;
@@ -216,6 +222,8 @@ export function profitCsv(report: ProfitReport): string {
     ['Date (Asia/Colombo)', 'Net sales (LKR)', 'Cost of sales (LKR)', 'Cancelled food cost (LKR)', 'Wastage cost (LKR)', 'Operating expenses (LKR)', 'Operating estimate (LKR)'],
     ...report.daily.map(day => [day.date, amount(day.netSales), amount(day.costOfSales), amount(day.cancelledCost), amount(day.wastageCost), amount(day.operatingExpenses), amount(day.operatingProfit)]),
     ['TOTAL', amount(report.netSales), amount(report.costOfSales), amount(report.cancelledCost), amount(report.wastageCost), amount(report.operatingExpenses), amount(report.operatingProfit)],
+    ['Profit withdrawals (LKR)', amount(report.profitWithdrawals)],
+    ['Operating estimate after withdrawals (LKR)', amount(report.operatingProfit - report.profitWithdrawals)],
     [], ['Product', 'Units', 'Net sales (LKR)', 'Cost (LKR)', 'Gross profit (LKR)', 'Cancelled food cost (LKR)', 'Cost basis'],
     ...report.products.map(product => [product.name, product.quantity, amount(product.netSales), amount(product.cost), amount(product.grossProfit), amount(product.wasteCost), product.estimated ? 'Includes estimates' : 'Captured at sale']),
     [], ['Estimated historical lines', report.estimatedLines], ['Missing cost configuration lines', report.missingCostLines],

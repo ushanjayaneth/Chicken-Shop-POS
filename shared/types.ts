@@ -348,6 +348,7 @@ export interface Snapshot {
   attendance?: import('./staff').Attendance[];
   staffTransactions?: import('./staff').StaffTransaction[];
   payroll?: import('./staff').Payroll[];
+  payrollPayments?: import('./staff').PayrollPayment[];
   user: User;
   branches: Branch[];
   branch: Branch;

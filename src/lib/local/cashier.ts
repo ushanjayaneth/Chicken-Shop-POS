@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { drawerDelta, drawerMovementInput, drawerMovementPath, type DrawerMovement } from "../../../shared/drawer-movements.js";
+import { drawerDelta, drawerMovementInput, drawerMovementPath, drawerProfitRoles, type DrawerMovement } from "../../../shared/drawer-movements.js";
 import { productCost } from "../../../shared/costing.js";
 import { lineAmount, validSaleQuantity, salePrice } from '../../../shared/retail.js';
 import type {
@@ -992,6 +992,7 @@ export async function handleCashier(
   if (drawerMatch && method === 'POST') {
     permitLocal(user, financial);
     const {commandId: _commandId, ...details} = drawerMovementInput.parse(request.body);
+    if (details.purpose) permitLocal(user, drawerProfitRoles);
     const shift = await store.get<Shift>('shift', drawerMatch[1]);
     requireLocal(shift, 'Shift not found.', 404);
     await scopeLocal(store, user, shift.branchId);

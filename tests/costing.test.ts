@@ -136,6 +136,21 @@ test('pre-upgrade bills explicitly use estimated costs and missing cost configur
   assert.equal(profitability({ ...fixture([old]), inventory: [] }, '2026-01-02').missingCostLines, 1);
 });
 
+test('profit withdrawals are reported without changing operating expenses', () => {
+  const current = fixture([order()]);
+  const standard = profitability(current, '2026-01-02');
+  const movement = {id:'draw',branchId:'b1',shiftId:'shift',direction:'out' as const,amount:2000,reason:'Owner draw',createdBy:'owner',createdAt:'2026-01-02T09:00:00Z'};
+  const report = profitability({...current, drawerMovements:[
+    {...movement,purpose:'profit-withdrawal'},
+    {...movement,id:'safe-transfer'},
+    {...movement,id:'older-draw',createdAt:'2026-01-01T05:00:00Z',purpose:'profit-withdrawal'},
+  ]}, '2026-01-02');
+  assert.equal(report.operatingExpenses, standard.operatingExpenses);
+  assert.equal(report.operatingProfit, standard.operatingProfit);
+  assert.equal(report.profitWithdrawals, 2000);
+  assert.match(profitCsv(report), /"Profit withdrawals \(LKR\)","20.00"/);
+});
+
 test('hub captures recipe and prepared stock costs, blends production, and redacts cashier responses', async () => {
   const app = await createApp({ databasePath: ':memory:', seed: true });
   try {

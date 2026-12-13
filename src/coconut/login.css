@@ -1,9 +1,8 @@
 .workspace-gate {
-  --gate-ink: #eaf7ef;
-  --gate-muted: #abc5b8;
-  --gate-mint: #94edc5;
-  --gate-border: #a2e1c333;
-  --gate-bg: #081d17;
+  --gate-ink: var(--ink);
+  --gate-muted: var(--mut);
+  --gate-accent: var(--ac);
+  --gate-border: var(--ln);
   position: relative;
   isolation: isolate;
   display: grid;
@@ -11,7 +10,8 @@
   min-height: calc(100vh - var(--safe-top) - var(--safe-bottom));
   min-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   background:
-    radial-gradient(ellipse at 96% 10%, #15534383, transparent 62%), var(--gate-bg);
+    radial-gradient(ellipse at 96% 10%, color-mix(in srgb, var(--top-glow) 17%, transparent), transparent 62%),
+    var(--bg);
   color: var(--gate-ink);
 }
 .workspace-gate.reconnect {
@@ -76,7 +76,8 @@
   padding: 114px min(5vw, 60px) 50px;
   border-right: 1px solid var(--gate-border);
   background:
-    radial-gradient(ellipse at 18% 74%, #26966b70, transparent 57%), #0b2b20;
+    radial-gradient(ellipse at 18% 74%, color-mix(in srgb, var(--bottom-glow) 24%, transparent), transparent 57%),
+    var(--sbg);
 }
 .gate-copy {
   position: relative;
@@ -98,8 +99,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--gate-mint);
-  box-shadow: 0 0 10px #87edbd80;
+  background: var(--gate-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--gate-accent) 42%, transparent);
 }
 .gate-copy h1 {
   font-size: clamp(40px, 4.6vw, 72px);
@@ -109,7 +110,7 @@
   margin: 20px 0 24px;
 }
 .gate-copy em {
-  color: var(--gate-mint);
+  color: var(--gate-accent);
   font-style: normal;
 }
 .gate-copy p {
@@ -169,7 +170,7 @@
   padding: clamp(14px, 4vw, 24px);
   border: 1px solid var(--gate-border);
   border-radius: 24px;
-  background: var(--gate-bg);
+  background: var(--cd);
   box-shadow: var(--shl);
 }
 .gate-links {
@@ -187,7 +188,7 @@
   padding: 7px 10px;
   border: 1px solid var(--gate-border);
   border-radius: 9px;
-  background: #cefbe909;
+  background: color-mix(in srgb, var(--gate-accent) 6%, var(--cd));
   color: var(--gate-ink);
   font: inherit;
   font-size: 12px;
@@ -198,7 +199,7 @@
     transform 0.14s;
 }
 .gate-action:hover {
-  background: #cefbe920;
+  background: color-mix(in srgb, var(--gate-accent) 13%, var(--cd));
 }
 .gate-action:active {
   transform: scale(0.96);
@@ -211,8 +212,8 @@
   margin-bottom: 27px;
   border: 1px solid var(--gate-border);
   border-radius: 14px;
-  background: #82e8b71a;
-  color: var(--gate-mint);
+  background: color-mix(in srgb, var(--gate-accent) 12%, var(--cd));
+  color: var(--gate-accent);
 }
 .gate-lock svg:not(.login-icons) {
   width: 23px;
@@ -235,7 +236,7 @@
   height: 58px;
   margin: 4px 0 15px;
   padding-inline: 12px 0;
-  background: #102e24;
+  background: var(--sd);
   border-color: var(--gate-border);
   color: var(--gate-ink);
   text-align: center;
@@ -244,14 +245,14 @@
 }
 #ccPin::placeholder {
   opacity: 1;
-  color: #a6c4b69e;
+  color: var(--gate-muted);
 }
 #ccPin:focus {
-  border-color: var(--gate-mint);
-  box-shadow: 0 0 0 4px #6fdfae24;
+  border-color: var(--gate-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gate-accent) 20%, transparent);
 }
 #ccPin[aria-invalid="true"] {
-  border-color: #ffc0a8;
+  border-color: var(--ls);
 }
 button.gate-submit {
   display: flex;
@@ -261,8 +262,8 @@ button.gate-submit {
   width: 100%;
   min-height: 45px;
   margin-top: 5px;
-  color: #09251a;
-  background: linear-gradient(110deg, #6cdbac, #a2eab8);
+  color: var(--act);
+  background: var(--acg);
 }
 .gate-submit:disabled,
 .gate-action:disabled {
@@ -292,10 +293,10 @@ button.gate-submit {
 }
 .gate-error {
   padding: 8px 10px;
-  border: 1px solid #ffae883e;
+  border: 1px solid color-mix(in srgb, var(--ls) 34%, var(--ln));
   border-radius: 8px;
-  background: #b8442526;
-  color: #ffd0bf;
+  background: var(--lsb);
+  color: var(--ls);
   font-size: 12px;
 }
 #ccGateStatus {
@@ -324,14 +325,14 @@ button.gate-submit {
 @media screen and (not (prefers-reduced-transparency: reduce)) {
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .gate-box {
-      background: color-mix(in srgb, var(--gate-bg) 80%, transparent);
+      background: color-mix(in srgb, var(--cd) 94%, transparent);
       -webkit-backdrop-filter: blur(18px);
       backdrop-filter: blur(18px);
     }
   }
 }
 .gate-install::backdrop {
-  background: #081a14b8;
+  background: var(--overlay);
 }
 #ccGateUpdate {
   margin-top: 12px;

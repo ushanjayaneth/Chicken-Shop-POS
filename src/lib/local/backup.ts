@@ -128,6 +128,8 @@ export function validateDeviceBackupPayload(input:unknown):BackupPayload {
   check(rows.some(row=>row.kind==='branch'),'The backup has no branch.');
   const has=(kind:string,key:unknown)=>typeof key==='string'&&keys.has(`${kind}:${key}`);
   const shiftsById=new Map(rows.filter(row=>row.kind==='shift').map(row=>[row.id,row]));
+  const payrollById=new Map(rows.filter(row=>row.kind==='payroll').map(row=>[row.id,row]));
+  const salaryPayments=new Map<string,number>();
   const branch=(key:unknown)=>key===null||has('branch',key);
   check(has('branch',meta.get('activeBranchId')),'The backup active branch is missing.');
   const owners=rows.filter(row=>row.kind==='staff'&&row.value.role==='owner'&&row.value.active);
@@ -152,6 +154,13 @@ export function validateDeviceBackupPayload(input:unknown):BackupPayload {
     if(row.kind==='credit')check(has('customer',item.customerId),'A credit record refers to a missing customer.');
     if(['supplierPayment','purchase'].includes(row.kind))check(has('supplier',item.supplierId),'A supplier transaction refers to a missing supplier.');
     if(['attendance','staffTransaction','payroll'].includes(row.kind))check(has('employee',item.employeeId),'A staff record refers to a missing employee.');
+    if(row.kind==='payrollPayment'){
+      const salary=payrollById.get(String(item.payrollId));
+      check(salary&&salary.branchId===row.branchId,'A salary payment refers to a missing or different branch payroll record.');
+      const paid=(salaryPayments.get(salary.id)??Number(salary.value.initialPayment??salary.value.net))+Number(item.amount);
+      check(paid<=Number(salary.value.net),'Salary payments exceed the payroll balance.');
+      salaryPayments.set(salary.id,paid);
+    }
   }
   for(const entry of value.tables.commands)check(has('staff',entry.actor),'A command refers to a missing staff account.');
   const commands=new Set(value.tables.commands.map(item=>item.id));
