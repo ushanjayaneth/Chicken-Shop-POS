@@ -1651,7 +1651,7 @@ F.dr = {
     },
   ],
   done: (d) => {
-    if (d.t === "out" && d.amt > drawer().bal)
+    if (d.t === "out" && d.amt > drawer().bal + 1e-9)
       return toast("Check available drawer cash");
     const id = uid(),
       ts = Date.now();

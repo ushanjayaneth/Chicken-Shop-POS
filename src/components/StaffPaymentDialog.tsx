@@ -56,6 +56,20 @@ export default function StaffPaymentDialog({payment, cashOnly = false, onClose, 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || payment.kind === 'salary-payment' && outstanding <= 0) return;
+    if (payment.kind === 'payroll') {
+      if (!form.period) return setError('Choose a salary period.');
+      if (amount('baseSalary') < 0 || amount('bonus') < 0 || amount('otherDeduction') < 0 || amount('advanceDeduction') < 0 || amount('loanDeduction') < 0)
+        return setError('Amounts cannot be negative.');
+      if (amount('advanceDeduction') > advance) return setError(`Advance recovery exceeds the advance owed (${money(advance)}).`);
+      if (amount('loanDeduction') > loan) return setError(`Loan recovery exceeds the loan owed (${money(loan)}).`);
+      if (form.initialPayment !== '' && (initialPayment < 0 || initialPayment > Math.max(0, net)))
+        return setError(`Pay now must be between ${money(0)} and ${money(Math.max(0, net))}.`);
+    } else if (payment.kind === 'salary-payment') {
+      if (!(amount('amount') > 0)) return setError('Enter a payment amount greater than zero.');
+      if (amount('amount') > outstanding) return setError(`Payment exceeds the outstanding salary balance (${money(outstanding)}).`);
+    } else if (!(amount('amount') > 0)) {
+      return setError('Enter an amount greater than zero.');
+    }
     setBusy(true);
     setError('');
     const entry = {commandId:requestId, branchId, method, reference:form.reference, note:form.note};
@@ -93,7 +107,7 @@ export default function StaffPaymentDialog({payment, cashOnly = false, onClose, 
   const subtitle = payment.kind === 'salary-payment' ? `${payment.payroll.employeeName} · ${payment.payroll.period}` : payment.employee.name;
 
   return <Modal title={title} subtitle={subtitle} onClose={() => busy ? false : onClose()}>
-    <form className="staff-form" onSubmit={save}>
+    <form className="staff-form" onSubmit={save} noValidate>
       {cashOnly && <div className="retail-account-balance staff-full"><span>Cash in drawer</span>
         <strong>{availableCash === undefined ? 'No open cash shift' : money(availableCash)}</strong></div>}
       {(payment.kind === 'account' || payment.kind === 'advance') && <>
