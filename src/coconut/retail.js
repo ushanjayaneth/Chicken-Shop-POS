@@ -1981,9 +1981,12 @@ F.pw = {
   s: [
     {
       q: () => "How much do you want to pay " + E(x_().n) + "?",
-      h: () => fl("pa", "Amount (Rs.)", "a", 0, W.d.kind === "advance"
-        ? "Any amount above the balance owed carries forward as an advance."
-        : "Balance owed: Rs. " + f(wageBalance(W.d.sid))),
+      h: () => {
+        const cashNote = " · Cash in drawer: Rs. " + f(Math.max(0, drawer().bal));
+        return fl("pa", "Amount (Rs.)", "a", 0, (W.d.kind === "advance"
+          ? "Any amount above the balance owed carries forward as an advance."
+          : "Balance owed: Rs. " + f(wageBalance(W.d.sid))) + cashNote);
+      },
       sv: (d) => {
         d.a = Math.round(N("pa") * 100) / 100;
         return wagePaymentError(d);

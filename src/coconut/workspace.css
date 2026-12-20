@@ -1612,7 +1612,7 @@ td button {
   display: none;
   align-items: center;
   gap: 11px;
-  z-index: 30;
+  z-index: 55;
   max-width: 92%;
   font-weight: 600;
   box-shadow: var(--shl);
