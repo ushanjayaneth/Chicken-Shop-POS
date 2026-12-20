@@ -13,6 +13,7 @@ import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
 import {coconutGeneration} from "../../shared/chicken-live-generation";
 import {demoMode,demoCoconutDbName} from "../lib/demo-mode";
 import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
+import { getOfflineAccess, offlineAccessAllowed, subscribeOfflineAccess, verifyOfflineAccess } from "../lib/offline-access";
 import {
   installInstructions,
   isAppInstalled,
@@ -22,6 +23,7 @@ import {
 import { refreshRetail, renderRetail, retailUpdateBlocker } from "./retail.js";
 import "./workspace.css";
 import "./login.css";
+import "../styles/offline-access.css";
 
 const db = new Dexie(demoMode ? demoCoconutDbName : "chicken-house-coconut-" + coconutGeneration);
 db.version(1).stores({ workspace: "" });
@@ -50,6 +52,10 @@ const signOut = el("ccSignOut");
 const status = el("ccConnection");
 const history = el("ccHistory");
 const pendingExport = el("ccPending");
+const accessScreen = el("ccOfflineAccess");
+const accessStatus = el("ccOfflineAccessStatus");
+const accessRetry = el("ccOfflineAccessRetry");
+const lockedMessage = "Connect to the internet to unlock the workspace.";
 
 let signedIn = false;
 let syncing;
@@ -90,6 +96,7 @@ function hideLogin() {
 
 async function cloud(action, body) {
   if (demoMode) throw new Error("Cloud connections are unavailable in demo mode.");
+  if (!offlineAccessAllowed()) throw new Error(lockedMessage);
   const response = await fetch("/api/coconut?" + new URLSearchParams({action, generation:coconutGeneration}), {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
@@ -131,7 +138,7 @@ function previousLedger(snapshot) {
 }
 
 function refreshDisplay(state) {
-  if (!signedIn || !state?.trusted) return;
+  if (!signedIn || !state?.trusted || !offlineAccessAllowed()) return;
   const snapshot = effectiveSnapshot(state);
   history.hidden = !Object.values(previousLedger(snapshot)).some(
     (rows) => Object.keys(rows).length,
@@ -142,12 +149,14 @@ function refreshDisplay(state) {
 
 async function persistRetail(before, after) {
   if (!signedIn) throw new Error("Sign in before saving an entry.");
+  if (!offlineAccessAllowed()) throw new Error(lockedMessage);
   const operations = retailOperations(before, after);
   if (!operations.length) return before;
   const view = await transact(async () => {
     const state = await load();
     if (!state?.trusted || !signedIn)
       throw new Error("Sign in before saving an entry.");
+    if (!offlineAccessAllowed()) throw new Error(lockedMessage);
     const snapshot = effectiveSnapshot(state);
     const current = retailView(snapshot);
     const changed = new Set(
@@ -177,7 +186,7 @@ async function persistRetail(before, after) {
 }
 
 async function sync() {
-  if (!signedIn) return;
+  if (!signedIn || !offlineAccessAllowed()) return;
   let state = await load();
   if (!state?.trusted) return;
   const pending = state.pending.length;
@@ -277,6 +286,7 @@ function requestSync() {
 }
 
 async function openWorkspace(state) {
+  if (!offlineAccessAllowed()) return;
   const snapshot = effectiveSnapshot(state);
   if (!signedIn) {
     renderRetail(retailView(snapshot), persistRetail);
@@ -290,7 +300,7 @@ async function openWorkspace(state) {
 
 async function logIn(event) {
   event.preventDefault();
-  if (loginSubmit.disabled || !form.reportValidity()) return;
+  if (!offlineAccessAllowed() || loginSubmit.disabled || !form.reportValidity()) return;
   loginSubmit.disabled = true;
   loginSubmit.setAttribute("aria-busy", "true");
   loginSubmit.querySelector("span").textContent = "Opening workspace…";
@@ -445,6 +455,7 @@ function prepareAppUpdates(isOpening) {
     error.hidden = !message;
   };
   const blocker = () => {
+    if (getOfflineAccess().locked) return lockedMessage;
     if (isOpening() || loginSubmit.disabled || signOut.disabled)
       return "Wait for the workspace to finish opening or signing out, then try again.";
     if (writing) return "Wait for the current save to finish, then try again.";
@@ -453,6 +464,7 @@ function prepareAppUpdates(isOpening) {
     return retailUpdateBlocker();
   };
   const openUpdateDialog = () => {
+    if (getOfflineAccess().locked) return;
     updateOffered = true;
     if (dialog.open) return;
     showError("");
@@ -520,7 +532,7 @@ el("ccCancelLogin").addEventListener("click", hideLogin);
 el("ccRefresh").addEventListener("click", requestSync);
 history.addEventListener("click", async () => {
   const state = await load();
-  if (signedIn && state?.trusted)
+  if (signedIn && state?.trusted && offlineAccessAllowed())
     downloadJSON(
       "coconut-previous-ledger.json",
       previousLedger(effectiveSnapshot(state)),
@@ -528,11 +540,12 @@ history.addEventListener("click", async () => {
 });
 pendingExport.addEventListener("click", async () => {
   const state = await load();
-  if (signedIn && state?.trusted && state.pending.length)
+  if (signedIn && state?.trusted && state.pending.length && offlineAccessAllowed())
     downloadJSON("coconut-pending-entries.json", state.pending);
 });
 
 signOut.addEventListener("click", async () => {
+  if (!offlineAccessAllowed()) return;
   if (demoMode) { location.assign("/coconut.html"); return; }
   signOut.disabled = true;
   signedIn = false;
@@ -581,6 +594,32 @@ setInterval(() => {
   )
     void requestSync();
 }, 15000);
-let opening = true;
+let opening = false;
+let bootStarted = false;
+function renderOfflineAccess() {
+  const {locked, checking, online} = getOfflineAccess();
+  const wasLocked = !accessScreen.hidden;
+  document.body.toggleAttribute("data-coconut-locked", locked);
+  accessScreen.hidden = !locked;
+  accessRetry.disabled = checking;
+  accessStatus.textContent = checking ? "Checking connection…" : online ? "Online verification required" : "Offline";
+  if (locked) {
+    if (!wasLocked) {
+      document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+      el("ccOfflineAccessTitle").focus({preventScroll: true});
+    }
+    return;
+  }
+  if (!bootStarted) {
+    bootStarted = true;
+    opening = true;
+    void boot().finally(() => { opening = false; });
+  } else if (wasLocked && signedIn) {
+    void requestSync();
+  }
+}
+
+accessRetry.addEventListener("click", () => void verifyOfflineAccess());
 prepareAppUpdates(() => opening);
-void boot().finally(() => { opening = false; });
+subscribeOfflineAccess(renderOfflineAccess);
+renderOfflineAccess();

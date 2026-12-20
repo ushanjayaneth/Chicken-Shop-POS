@@ -7,7 +7,7 @@ import {
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
 import {demoMode, demoStorageKey, shopDemoUrl} from "../lib/demo-mode";
-import {isFullscreenSupported, isFullscreen, subscribeFullscreen, toggleFullscreen} from "../lib/fullscreen";
+import {isFullscreen, subscribeFullscreen, toggleFullscreen} from "../lib/fullscreen";
 import {googlePhotoSearchUrl} from "../../shared/product-photo-catalog";
 
 const $ = (s) => document.querySelector(s),
@@ -2226,26 +2226,25 @@ renderThemeButton();
 systemTheme.addEventListener("change", renderThemeButton);
 
 const fullscreenButton = $("#ccFullscreen");
-if (isFullscreenSupported()) {
-  const icon = fullscreenButton.querySelector("path");
-  const expandIcon = icon.getAttribute("d");
-  const collapseIcon = "M8 3v3a2 2 0 0 1-2 2H3m13-5v3a2 2 0 0 0 2 2h3m0 8h-3a2 2 0 0 0-2 2v3m-8 0v-3a2 2 0 0 0-2-2H3";
-  const renderFullscreenButton = () => {
-    const active = isFullscreen();
-    const label = active ? "Exit full screen" : "Enter full screen";
-    fullscreenButton.title = label;
-    fullscreenButton.setAttribute("aria-label", label);
-    fullscreenButton.setAttribute("aria-pressed", String(active));
-    icon.setAttribute("d", active ? collapseIcon : expandIcon);
-  };
-  fullscreenButton.hidden = false;
-  fullscreenButton.addEventListener("click", async () => {
-    try {
-      await toggleFullscreen();
-    } catch {
-      toast("Could not change full screen mode.");
-    }
-  });
-  subscribeFullscreen(renderFullscreenButton);
-  renderFullscreenButton();
+const fullscreenIcon = fullscreenButton.querySelector("path");
+const expandIcon = fullscreenIcon.getAttribute("d");
+const collapseIcon = "M8 3v3a2 2 0 0 1-2 2H3m13-5v3a2 2 0 0 0 2 2h3m0 8h-3a2 2 0 0 0-2 2v3m-8 0v-3a2 2 0 0 0-2-2H3";
+
+function renderFullscreenButton() {
+  const active = isFullscreen();
+  const label = active ? "Exit full screen" : "Enter full screen";
+  fullscreenButton.title = label;
+  fullscreenButton.setAttribute("aria-label", label);
+  fullscreenButton.setAttribute("aria-pressed", String(active));
+  fullscreenIcon.setAttribute("d", active ? collapseIcon : expandIcon);
 }
+
+fullscreenButton.addEventListener("click", async () => {
+  try {
+    await toggleFullscreen();
+  } catch {
+    toast("Could not change full screen mode.");
+  }
+});
+subscribeFullscreen(renderFullscreenButton);
+renderFullscreenButton();

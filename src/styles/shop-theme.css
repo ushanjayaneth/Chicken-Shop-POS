@@ -2,7 +2,7 @@
   flex: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
   .topbar-actions {
     grid-template-columns: minmax(38px, 1fr) minmax(0, 1.4fr) 40px 44px;
   }
@@ -17,6 +17,17 @@
   .login-links > .shop-theme-toggle {
     min-height: 44px;
   }
+}
+
+:root[data-fullscreen="fitted"] .main { margin-left: 0; }
+:root[data-fullscreen="fitted"] .sidebar:not(.mobile-open) { visibility: hidden; }
+:root[data-fullscreen="fitted"] .mobile-menu-button { display: inline-flex; }
+:root[data-fullscreen="fitted"] .mobile-overlay {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 49;
+  background: #0008;
 }
 
 @media (max-width: 400px) {
@@ -464,13 +475,17 @@
   @media (max-width: 600px) {
     :root[data-theme] .page-heading.pos-heading {
       border-radius: 13px;
-      flex-wrap: wrap;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      row-gap: 12px;
     }
     :root[data-theme] .pos-heading h1 {
       white-space: nowrap;
     }
     :root[data-theme] .pos-heading-meta {
-      margin-inline-start: auto;
+      margin-inline: 0;
+      justify-content: center;
     }
     :root[data-theme] .pos-heading::before {
       opacity: .37;

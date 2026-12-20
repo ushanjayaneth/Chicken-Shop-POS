@@ -1,5 +1,8 @@
 /* A fixed-scale POS viewport; text remains adjustable in Settings. */
 html {
+  --shop-safe-inline: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+  --shop-screen-gutter: max(14px, var(--shop-safe-inline));
+  --shop-toolbar-size: 77px;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   touch-action: pan-x pan-y;
@@ -16,6 +19,28 @@ html, body, #root {
 .cloud-shell, .cloud-header > *, .cloud-stat, .cloud-toolbar .field {
   min-width: 0;
 }
+
+.main {
+  min-height: 100dvh;
+}
+
+.topbar {
+  height: calc(var(--shop-toolbar-size) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@media (min-width: 761px) and (max-width: 1024px) {
+  :root {
+    --shop-screen-gutter: max(24px, var(--shop-safe-inline));
+    --shop-rail-offset: 79px;
+  }
+
+  .workspace, .topbar {
+    padding-inline: var(--shop-screen-gutter);
+  }
+}
+
+:root[data-fullscreen="fitted"] { --shop-rail-offset: 0px; }
 
 .modal, .order-panel, .sidebar-scroll, .table-wrap, .cloud-table {
   overscroll-behavior: contain;
@@ -51,12 +76,27 @@ html, body, #root {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
+  :root {
+    --shop-screen-gutter: max(14px, var(--shop-safe-inline));
+    --shop-rail-offset: 0px;
+    --shop-toolbar-size: 64px;
+  }
+
+  :root[data-fullscreen="fitted"] { --shop-toolbar-size: 56px; }
+  :root[data-fullscreen="fitted"] .workspace { padding-top: 12px; }
+
+  .sidebar {
+    padding-top: max(24px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(15px, env(safe-area-inset-left, 0px));
+  }
+
   .topbar {
     display: grid;
     grid-template-columns: 40px 40px minmax(0, 1fr);
     gap: 6px;
-    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    padding-inline: var(--shop-screen-gutter);
   }
 
   .topbar > .icon-button, .topbar-actions > .icon-button {
@@ -115,7 +155,13 @@ html, body, #root {
   }
 
   .workspace {
-    padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
+    padding-inline: var(--shop-screen-gutter);
+  }
+
+  .notification-popover {
+    top: calc(100% + 4px);
+    right: var(--shop-screen-gutter);
+    width: min(340px, calc(100% - 2 * var(--shop-screen-gutter)));
   }
 
   .heading-actions, .form-actions {
@@ -135,7 +181,8 @@ html, body, #root {
   }
 
   .modal-backdrop {
-    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom));
+    padding-inline: max(10px, var(--shop-safe-inline));
   }
 
   .modal {
@@ -232,6 +279,7 @@ html, body, #root {
   .cloud-promote {
     padding: 16px;
   }
+
 }
 
 @media (max-width: 380px) {
@@ -264,8 +312,21 @@ html, body, #root {
 .settings-layout.settings-cloud { grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 1024px) {
+  .pos-layout .order-panel, .mobile-cart-button {
+    inset-inline-start: calc(var(--shop-rail-offset, 0px) + var(--shop-screen-gutter));
+    inset-inline-end: var(--shop-screen-gutter);
+    width: auto;
+  }
+
+  .pos-layout .order-panel {
+    max-width: 520px;
+    margin-inline: auto;
+    border-radius: 14px 14px 0 0;
+  }
+
   .order-panel.cart-open {
-    height: calc(100dvh - var(--ticket-top, 64px));
+    top: calc(var(--shop-toolbar-size) + env(safe-area-inset-top, 0px));
+    height: auto;
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -276,10 +337,11 @@ html, body, #root {
 
   .mobile-cart-button {
     bottom: max(12px, env(safe-area-inset-bottom));
-    left: max(14px, env(safe-area-inset-left));
-    right: max(14px, env(safe-area-inset-right));
-    width: auto;
     min-height: 48px;
     padding: 8px 14px;
+  }
+
+  .catalog {
+    padding-bottom: calc(65px + env(safe-area-inset-bottom, 0px));
   }
 }

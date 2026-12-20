@@ -1,6 +1,6 @@
 import {play, soundEnabled, soundReady} from './lib/sound';
 
-const readyScreen = '#root .login-page, #root .app, #root .boot-error, #ccLogin:not([hidden]), #ccWorkspace:not([hidden])';
+const readyScreen = '#root .login-page, #root .app, #root .boot-error, #ccLogin:not([hidden]), #ccWorkspace:not([hidden]), .offline-access-screen:not([hidden])';
 
 function waitForWorkspace() {
   if (document.querySelector(readyScreen)) return Promise.resolve();

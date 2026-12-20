@@ -374,3 +374,6 @@ button.gate-submit {
     padding: 106px 24px 68px;
   }
 }
+body[data-coconut-locked] > :is(#nb, #ccWorkspace, #ccGate, #msg, #ccPrintSheet, dialog) {
+  display: none !important;
+}

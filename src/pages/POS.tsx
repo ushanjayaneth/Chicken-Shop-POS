@@ -5,6 +5,7 @@ import ProductPhoto from '../components/ProductPhoto';
 import NumberPad from '../components/NumberPad';
 import MeasuredSaleDialog from '../components/MeasuredSaleDialog';
 import {deviceDraftId} from '../lib/workspace-mode';
+import {SCANNER_EVENT, type ScannerCode} from '../lib/peripherals';
 import {demoStorageKey} from '../lib/demo-mode';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -329,11 +330,15 @@ export default function POS({
   useEffect(()=>{
     const listener=(event:Event)=>{
       if(busy||activeOrder||document.querySelector('[role="dialog"]'))return;
-      const value=(event as CustomEvent<{value?:string}>).detail?.value?.trim();if(!value)return;
-      const product=pricedMenu.find(item=>item.barcode===value||item.sku===value);
+      const scan = (event as CustomEvent<ScannerCode>).detail;
+      if (scan?.branchId !== branchId) return;
+      const value = scan.value.trim();
+      if (!value) return;
+      const product = pricedMenu.find(item => item.barcode === value || item.sku?.toLowerCase() === value.toLowerCase());
       if(product)add(product);else notify('That barcode is not assigned to a product.','error');
     };
-    window.addEventListener('retail:scanner-code',listener);return()=>window.removeEventListener('retail:scanner-code',listener);
+    window.addEventListener(SCANNER_EVENT, listener);
+    return () => window.removeEventListener(SCANNER_EVENT, listener);
   });
   function adjust(id: string, delta: number) {
     if (busy) return;

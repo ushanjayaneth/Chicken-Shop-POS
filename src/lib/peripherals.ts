@@ -79,7 +79,7 @@ export interface PeripheralProfile {
 export interface HardwarePreference {version: 1; clientId: string; printer: PeripheralProfile; scanner: PeripheralProfile}
 export interface PeripheralStatus {state: 'connected' | 'disconnected' | 'connecting' | 'unknown'; message: string; name: string}
 export interface HardwareStatus {printer: PeripheralStatus; scanner: PeripheralStatus; lastScan: ScannerCode | null}
-export interface ScannerCode {value: string; source: 'serial' | 'bluetooth' | 'lan'; receivedAt: string}
+export interface ScannerCode {branchId: string; value: string; source: 'serial' | 'bluetooth' | 'lan'; receivedAt: string}
 export const SCANNER_EVENT = 'retail:scanner-code';
 
 const profileDefault = (role: PeripheralRole): PeripheralProfile => ({transport: role === 'printer' ? 'browser' : 'keyboard', autoReconnect: true, name: '', deviceId: '', baudRate: 9600, serviceUuid: '', characteristicUuid: '', host: '', port: role === 'printer' ? 9100 : 2000});
@@ -202,7 +202,8 @@ class PeripheralController {
   status: HardwareStatus;
   private listeners = new Set<() => void>();
   private channels: Partial<Record<PeripheralRole, LiveChannel>> = {};
-  private pending = new Set<PeripheralRole>();
+  private pending: Partial<Record<PeripheralRole, Promise<void>>> = {};
+  private printQueue = Promise.resolve();
   private closing = new Set<PeripheralRole>();
   private connectionVersion = {printer: 0, scanner: 0};
   private running = 0;
@@ -225,30 +226,53 @@ class PeripheralController {
     this.listeners.forEach(listener => listener());
   }
   private scan(value: string, source: ScannerCode['source']) {
-    const scan: ScannerCode = {value, source, receivedAt: new Date().toISOString()};
+    const scan: ScannerCode = {branchId: this.branchId, value, source, receivedAt: new Date().toISOString()};
     this.status = {...this.status, lastScan: scan}; this.listeners.forEach(listener => listener());
     window.dispatchEvent(new CustomEvent<ScannerCode>(SCANNER_EVENT, {detail: scan}));
   }
   async configure(role: PeripheralRole, value: PeripheralProfile) {
-    await this.disconnect(role, false);
-    this.preference = {...this.preference, [role]: safeProfile(value, role)};
-    saveHardwarePreference(this.branchId, this.preference);
-    this.update(role, disconnectedStatus(role, this.preference[role]).state, disconnectedStatus(role, this.preference[role]).message);
+    const profile = safeProfile(value, role);
+    const previous = this.preference[role];
+    const connectionChanged = JSON.stringify(profile) !== JSON.stringify({...previous, autoReconnect: profile.autoReconnect});
+    if (connectionChanged) await this.disconnect(role, false);
+    const next = {...this.preference, [role]: profile};
+    saveHardwarePreference(this.branchId, next);
+    this.preference = next;
+    if (connectionChanged) {
+      const status = disconnectedStatus(role, profile);
+      this.update(role, status.state, status.message);
+    }
   }
   async disconnect(role: PeripheralRole, disableReconnect = true) {
     this.connectionVersion[role]++;
     this.closing.add(role);
-    if (disableReconnect) {this.preference = {...this.preference, [role]: {...this.preference[role], autoReconnect: false}}; saveHardwarePreference(this.branchId, this.preference);}
-    const channel = this.channels[role]; delete this.channels[role];
-    try {if (channel) await channel.close().catch(() => {});}
+    const channel = this.channels[role];
+    delete this.channels[role];
+    try {
+      if (channel) await channel.close().catch(() => {});
+      if (disableReconnect) {
+        this.preference = {...this.preference, [role]: {...this.preference[role], autoReconnect: false}};
+        saveHardwarePreference(this.branchId, this.preference);
+      }
+    }
     finally {this.closing.delete(role); this.update(role, 'disconnected', 'Disconnected. Choose Connect to open the channel again.');}
   }
   async connect(role: PeripheralRole, choose = false) {
-    if (this.pending.has(role) || this.closing.has(role) || this.channels[role]) return;
+    if (this.pending[role]) return this.pending[role];
+    if (this.closing.has(role) || this.channels[role]) return;
+    const opening = this.open(role, choose);
+    this.pending[role] = opening;
+    try {await opening;}
+    finally {delete this.pending[role];}
+  }
+  private async open(role: PeripheralRole, choose: boolean) {
     const connectionVersion = this.connectionVersion[role];
     const profile = this.preference[role];
-    if (['browser', 'keyboard'].includes(profile.transport)) {const status = disconnectedStatus(role, profile); this.update(role, status.state, status.message); return;}
-    this.pending.add(role);
+    if (['browser', 'keyboard'].includes(profile.transport)) {
+      const status = disconnectedStatus(role, profile);
+      this.update(role, status.state, status.message);
+      return;
+    }
     this.update(role, 'connecting', choose ? 'Choose your device, then allow the connection.' : 'Reconnecting the saved device...');
     try {
       const transport = profile.transport;
@@ -266,8 +290,14 @@ class PeripheralController {
           if (ports.length !== 1) throw new Error(ports.length ? 'Several authorized serial devices match. Choose the correct device again.' : 'Saved serial device is unavailable. Connect it or choose a device again.');
           port = ports[0];
         }
+        if (connectionVersion !== this.connectionVersion[role]) return;
         if (port.readable || port.writable) throw new Error('This serial port is already open in another channel.');
         await port.open({baudRate: profile.baudRate});
+        const disconnected = (event: Event) => {
+          if (event.target === port && connectionVersion === this.connectionVersion[role]) {
+            void this.disconnect(role, false);
+          }
+        };
         let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
         let closing = false;
         let readFinished: Promise<void> = Promise.resolve();
@@ -279,17 +309,32 @@ class PeripheralController {
           readFinished = (async () => {
             try {while (!closing) {const {value, done} = await reader!.read(); if (done) break; if (value) feed(value);}}
             catch {/* Disconnection becomes visible below. */}
-            finally {reader!.releaseLock(); if (!closing) {delete this.channels[role]; void port.close().catch(() => {}); this.update(role, 'disconnected', 'Serial scanner disconnected. Waiting to reconnect.');}}
+            finally {
+              reader!.releaseLock();
+              if (!closing) {
+                port.removeEventListener('disconnect', disconnected);
+                this.closing.add(role);
+                delete this.channels[role];
+                await port.close().catch(() => {});
+                this.closing.delete(role);
+                if (connectionVersion === this.connectionVersion[role]) this.update(role, 'disconnected', 'Serial scanner disconnected.');
+              }
+            }
           })();
         }
         this.channels[role] = {transport, write: async bytes => {
           if (!port.writable) throw new Error('Serial printer has no writable channel.');
           const writer = port.writable.getWriter(); try {await writer.write(bytes);} finally {writer.releaseLock();}
-        }, close: async () => {closing = true; if (reader) await reader.cancel().catch(() => {}); await readFinished; await port.close();}};
+        }, close: async () => {
+          closing = true;
+          port.removeEventListener('disconnect', disconnected);
+          if (reader) await reader.cancel().catch(() => {});
+          await readFinished;
+          await port.close();
+        }};
         const info = port.getInfo();
         this.remember(role, {...profile, name: info.usbVendorId !== undefined ? `Serial USB ${info.usbVendorId.toString(16)}:${(info.usbProductId || 0).toString(16)}` : 'Authorized serial device', deviceId: 'authorized-serial', vendorId: info.usbVendorId, productId: info.usbProductId, bluetoothServiceClassId: info.bluetoothServiceClassId || ''}, connectionVersion);
-        const disconnected = (event: Event) => {if (event.target === port && this.channels[role]?.transport === 'serial') void this.disconnect(role, false);};
-        port.addEventListener('disconnect', disconnected, {once: true});
+        port.addEventListener('disconnect', disconnected);
       } else if (transport === 'usb') {
         if (role !== 'printer') throw new Error('Use keyboard mode or a serial port for USB scanners.');
         if (!caps.usb || !nav.usb) throw new Error('WebUSB is unavailable. Use desktop Chrome / Edge over HTTPS or localhost, or the browser print dialog.');
@@ -356,15 +401,19 @@ class PeripheralController {
         }
         this.remember(role, {...profile, deviceId: `${profile.host}:${profile.port}`, name: `${profile.host}:${profile.port}`}, connectionVersion);
       }
-      if (connectionVersion !== this.connectionVersion[role]) {await this.disconnect(role, false); return;}
+      if (connectionVersion !== this.connectionVersion[role]) {
+        const channel = this.channels[role];
+        delete this.channels[role];
+        await channel?.close().catch(() => {});
+        return;
+      }
       this.reconnectAttempts[role] = 0;
       this.update(role, 'connected', role === 'scanner' ? 'Channel connected. CR / LF terminated scans add matching products in the POS.' : profile.transport === 'lan' ? 'TCP port responded. A test receipt verifies print output.' : 'Device channel connected. Print a test receipt to verify output.');
     } catch (error) {if (connectionVersion === this.connectionVersion[role]) this.update(role, 'disconnected', (error as Error).name === 'NotFoundError' ? 'No device was selected. Choose Connect to try again.' : (error as Error).message); if (choose) throw error;}
-    finally {this.pending.delete(role);}
   }
   private remember(role: PeripheralRole, profile: PeripheralProfile, expectedVersion: number) {
     if (expectedVersion !== this.connectionVersion[role]) return;
-    this.preference = {...this.preference, [role]: {...profile, autoReconnect: true}};
+    this.preference = {...this.preference, [role]: {...profile, autoReconnect: this.preference[role].autoReconnect}};
     try {saveHardwarePreference(this.branchId, this.preference);} catch {this.update(role, 'connected', 'Channel open; browser storage could not save reconnect settings.');}
   }
   private async tick() {
@@ -373,26 +422,34 @@ class PeripheralController {
     try {
       for (const role of ['printer', 'scanner'] as const) {
         const profile = this.preference[role];
-        if (profile.autoReconnect && profile.deviceId && !this.channels[role] && !this.pending.has(role) && !this.closing.has(role)) {
+        if (profile.autoReconnect && profile.deviceId && !this.channels[role] && !this.pending[role] && !this.closing.has(role)) {
           // Avoid repeated chooser prompts. Reconnect only previously authorized devices.
           this.reconnectAttempts[role]++;
           if (this.reconnectAttempts[role] % 5 === 1) await this.connect(role);
         }
       }
-      if (this.channels.scanner?.transport === 'lan') {
+      const scanner = this.channels.scanner;
+      if (scanner?.transport === 'lan') {
         try {
           const {api} = await import('./api');
           const query = new URLSearchParams({branchId: this.branchId, clientId: this.preference.clientId, after: String(this.scannerCursor)});
           const result = await api<{connected: boolean; message: string; scans: {id: number; value: string}[]}>(`/devices/scanner/status?${query}`);
+          if (!this.running || this.channels.scanner !== scanner) return;
           if (!result.connected) {delete this.channels.scanner; this.update('scanner', 'disconnected', result.message);}
           for (const scan of result.scans) {if (scan.id > this.scannerCursor) {this.scan(scan.value, 'lan'); this.scannerCursor = scan.id;}}
-        } catch (error) {delete this.channels.scanner; this.update('scanner', 'disconnected', (error as Error).message);}
+        } catch (error) {
+          if (this.channels.scanner === scanner) {
+            delete this.channels.scanner;
+            this.update('scanner', 'disconnected', (error as Error).message);
+          }
+        }
       }
-      if (this.channels.printer?.transport === 'lan' && ++this.printerTick >= 10) {
+      const printer = this.channels.printer;
+      if (printer?.transport === 'lan' && ++this.printerTick >= 10) {
         this.printerTick = 0;
         const {api} = await import('./api'); const profile = this.preference.printer;
-        try {const result = await api<{reachable: boolean; message: string}>('/devices/printer-check', {host: profile.host, port: profile.port}); if (!result.reachable) {delete this.channels.printer; this.update('printer', 'disconnected', result.message);}}
-        catch (error) {delete this.channels.printer; this.update('printer', 'disconnected', (error as Error).message);}
+        try {const result = await api<{reachable: boolean; message: string}>('/devices/printer-check', {host: profile.host, port: profile.port}); if (!result.reachable && this.channels.printer === printer) {delete this.channels.printer; this.update('printer', 'disconnected', result.message);}}
+        catch (error) {if (this.channels.printer === printer) {delete this.channels.printer; this.update('printer', 'disconnected', (error as Error).message);}}
       }
     } finally {this.hubPollBusy = false;}
   }
@@ -421,21 +478,38 @@ class PeripheralController {
       }
     };
   }
-  async print(text: string | ReceiptLine[]) {
+  print(text: string | ReceiptLine[]) {
+    const version = this.connectionVersion.printer;
+    const request = this.printQueue.then(() => {
+      if (version !== this.connectionVersion.printer) throw new Error('The printer connection changed. Check the printer before reprinting.');
+      return this.sendReceipt(text);
+    });
+    this.printQueue = request.then(() => {}, () => {});
+    return request;
+  }
+  private async sendReceipt(text: string | ReceiptLine[]) {
     const profile = this.preference.printer;
     if (profile.transport === 'browser') return false;
     const data = escPosText(text);
-    if (profile.transport === 'lan') {
-      const {api} = await import('./api');
-      await api('/devices/raw-print', {branchId: this.branchId, host: profile.host, port: profile.port, ...(typeof text === 'string' ? {text} : {lines: text})});
-      this.update('printer', 'connected', 'Receipt bytes accepted by the TCP connection. Verify the paper output.');
-      return true;
-    }
-    if (!this.channels.printer) await this.connect('printer');
+    if (!this.channels.printer && (this.pending.printer || profile.autoReconnect && profile.deviceId)) await this.connect('printer');
     const channel = this.channels.printer;
-    if (!channel?.write) throw new Error(this.status.printer.message || 'Connect your printer in Settings first.');
-    try {await channel.write(data); return true;}
-    catch (error) {await this.disconnect('printer', false); throw error;}
+    if (!channel || channel.transport !== profile.transport)
+      throw new Error(this.status.printer.message || 'Connect your printer in Settings first.');
+    try {
+      if (profile.transport === 'lan') {
+        const {api} = await import('./api');
+        await api('/devices/raw-print', {branchId: this.branchId, host: profile.host, port: profile.port, ...(typeof text === 'string' ? {text} : {lines: text})});
+        if (this.channels.printer === channel)
+          this.update('printer', 'connected', 'Receipt bytes accepted by the TCP connection. Verify the paper output.');
+      } else {
+        if (!channel.write) throw new Error('The printer channel does not accept receipt bytes.');
+        await channel.write(data);
+      }
+      return true;
+    } catch (error) {
+      if (this.channels.printer === channel) await this.disconnect('printer', false);
+      throw error;
+    }
   }
 }
 const controllers = new Map<string, PeripheralController>();

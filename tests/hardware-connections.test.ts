@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createScannerLineDecoder, escPosText, loadHardwarePreference, peripheralController, printPeripheralText, saveHardwarePreference, SCANNER_EVENT, startPeripheralConnections, validateBluetoothUuid} from '../src/lib/peripherals';
+import {getEventListeners} from 'node:events';
+import {createScannerLineDecoder, escPosText, loadHardwarePreference, peripheralController, printPeripheralText, saveHardwarePreference, SCANNER_EVENT, startPeripheralConnections, validateBluetoothUuid, type ScannerCode} from '../src/lib/peripherals';
 import {resolveHardwareTarget, NetworkScanners} from '../server/hardware';
 
 const memory = new Map<string, string>();
@@ -57,18 +58,18 @@ test('serial scanner emits complete codes and reconnects a saved authorized port
   const port = new MockSerialPort(); let chooserCalls = 0;
   const serial = Object.assign(new EventTarget(), {getPorts: async () => [port], requestPort: async () => {chooserCalls++; return port;}});
   setNavigator({serial});
-  const controller = peripheralController('serial-reopen'); const scans: string[] = [];
-  const scan = (event: Event) => scans.push((event as CustomEvent).detail.value);
+  const controller = peripheralController('serial-reopen'); const scans: ScannerCode[] = [];
+  const scan = (event: Event) => scans.push((event as CustomEvent<ScannerCode>).detail);
   testWindow.addEventListener(SCANNER_EVENT, scan);
   const stop = startPeripheralConnections('serial-reopen');
   await controller.configure('scanner', {...controller.preference.scanner, transport: 'serial'});
   await controller.connect('scanner', true);
   assert.equal(controller.snapshot().scanner.state, 'connected');
-  port.scan('BAR'); port.scan('CODE\r\n'); await eventually(() => scans.length === 1); assert.deepEqual(scans, ['BARCODE']);
-  stop(); await eventually(() => port.closes === 1);
+  port.scan('BAR'); port.scan('CODE\r\n'); await eventually(() => scans.length === 1); assert.equal(scans[0].value, 'BARCODE'); assert.equal(scans[0].branchId, 'serial-reopen');
+  stop(); await eventually(() => port.closes === 1); assert.equal(getEventListeners(port, 'disconnect').length, 0);
   const stopAgain = startPeripheralConnections('serial-reopen');
   await eventually(() => port.opens === 2); assert.equal(chooserCalls, 1);
-  port.scan('REOPEN\n'); await eventually(() => scans.length === 2); assert.equal(scans[1], 'REOPEN');
+  port.scan('REOPEN\n'); await eventually(() => scans.length === 2); assert.equal(scans[1].value, 'REOPEN'); assert.equal(getEventListeners(port, 'disconnect').length, 1);
   await controller.disconnect('scanner'); assert.equal(controller.preference.scanner.autoReconnect, false);
   stopAgain(); testWindow.removeEventListener(SCANNER_EVENT, scan);
 });
@@ -104,6 +105,67 @@ test('BLE scanner subscribes to documented notifications, decodes fragments, and
   assert.equal(controller.snapshot().lastScan?.value, 'BLE-CODE');
   await controller.disconnect('scanner'); assert.equal(stops, 1);
   characteristic.dispatchEvent(new Event('characteristicvaluechanged')); assert.equal(controller.snapshot().scanner.state, 'disconnected');
+});
+
+test('manual connection preserves disabled auto-reconnect and toggling it keeps a live channel open', async () => {
+  const port = new MockSerialPort();
+  let chooserCalls = 0;
+  const serial = Object.assign(new EventTarget(), {getPorts: async () => [port], requestPort: async () => {chooserCalls++; return port;}});
+  setNavigator({serial});
+  const controller = peripheralController('serial-manual');
+  await controller.configure('scanner', {...controller.preference.scanner, transport: 'serial', autoReconnect: false});
+  await controller.connect('scanner', true);
+  assert.equal(loadHardwarePreference('serial-manual').scanner.autoReconnect, false);
+  assert.equal(controller.snapshot().scanner.state, 'connected');
+  const release = controller.start();
+  release();
+  await eventually(() => port.closes === 1);
+  const releaseReopen = controller.start();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(port.opens, 1);
+  assert.equal(controller.snapshot().scanner.state, 'disconnected');
+  await controller.connect('scanner', true);
+  assert.equal(chooserCalls, 2);
+  await controller.configure('scanner', {...controller.preference.scanner, autoReconnect: true});
+  assert.equal(controller.snapshot().scanner.state, 'connected');
+  assert.equal(port.closes, 1);
+  releaseReopen();
+  await eventually(() => port.closes === 2);
+});
+
+test('Bluetooth direct receipt writes are serialized across simultaneous print requests', async () => {
+  const received: Uint8Array[] = [];
+  let resume: () => void = () => {};
+  const firstWrite = new Promise<void>(resolve => {resume = resolve;});
+  const characteristic = {
+    properties: {write: true},
+    async writeValueWithResponse(bytes: Uint8Array) {
+      received.push(bytes);
+      if (received.length === 1) await firstWrite;
+    },
+  };
+  const device = Object.assign(new EventTarget(), {
+    id: 'mock-ble-print',
+    name: 'Mock BLE printer',
+    gatt: {connect: async () => ({getPrimaryService: async () => ({getCharacteristic: async () => characteristic})}), disconnect() {}},
+  });
+  setNavigator({bluetooth: {getDevices: async () => [device], requestDevice: async () => device}});
+  const controller = peripheralController('ble-print');
+  await controller.configure('printer', {...controller.preference.printer, transport: 'bluetooth', serviceUuid: 'ffe0', characteristicUuid: 'ffe1'});
+  await controller.connect('printer', true);
+  const firstReceipt = 'First receipt line, with more than one BLE packet';
+  const secondReceipt = 'Second receipt line, with more than one BLE packet';
+  const first = printPeripheralText('ble-print', firstReceipt);
+  await eventually(() => received.length === 1);
+  const second = printPeripheralText('ble-print', secondReceipt);
+  await Promise.resolve();
+  assert.equal(received.length, 1);
+  resume();
+  await Promise.all([first, second]);
+  assert.deepEqual(received.flatMap(bytes => Array.from(bytes)), [...escPosText(firstReceipt), ...escPosText(secondReceipt)]);
+  await controller.disconnect('printer');
+  await assert.rejects(() => printPeripheralText('ble-print', firstReceipt), /Disconnected/);
+  assert.equal(controller.snapshot().printer.state, 'disconnected');
 });
 
 test('LAN hardware rejects non-LAN addresses before opening a socket and empty scanner status stays disconnected', async () => {

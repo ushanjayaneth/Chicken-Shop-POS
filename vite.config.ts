@@ -36,24 +36,16 @@ export default defineConfig({
     registerType: 'prompt',
     injectRegister: false,
     includeAssets: ['icons/app-icon-192.png', 'icons/app-icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.ico'],
-    manifest: {
-      name: 'Mr. Chicken House POS', short_name: 'Chicken House',
-      description: 'Retail point of sale, stock and customer accounts',
-      theme_color: '#080809', background_color: '#080809', display: 'standalone',
-      lang: 'en', id: '/', scope: '/', start_url: '/',
-      icons: [
-        {src:'/icons/app-icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},
-        {src:'/icons/app-icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'},
-        {src:'/icons/maskable-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'},
-      ],
-    },
+    manifest: false,
     workbox: {
       clientsClaim:true,
-      ignoreURLParametersMatching:[/^utm_/, /^fbclid$/, /^demo$/],
+      // Static files have the same contents when launched with shortcut parameters.
+      // The address and its parameters stay available to the workspace code.
+      ignoreURLParametersMatching:[/.*/],
       // Fonts cache on demand so an unavailable font cannot prevent offline installation.
-      globPatterns:['**/*.{js,css,html}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}'],
+      globPatterns:['**/*.{js,css,html,webmanifest}', 'images/grocery/*.jpg', 'images/coconut/*.{jpg,png}'],
       maximumFileSizeToCacheInBytes: 4_000_000,
-      navigateFallbackDenylist:[/^\/api\//,/^\/(?:coconut|demo)\.html(?:[?#]|$)/], cleanupOutdatedCaches:true,
+      navigateFallbackDenylist:[/^\/api(?:\/|[?]|$)/,/^\/(?:coconut|demo)\.html(?:[?#]|$)/], cleanupOutdatedCaches:true,
       runtimeCaching:[{
         urlPattern:({request,url})=>request.destination==='font' && url.origin===self.location.origin,
         handler:'CacheFirst',
