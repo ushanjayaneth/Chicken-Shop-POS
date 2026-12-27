@@ -1165,14 +1165,13 @@ textarea::placeholder {
 }
 @media (max-width: 760px), (max-width: 1024px) and (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
   .sidebar {
-    inset: var(--shop-toolbar-size, 64px) 0 0;
-    width: auto;
+    transform: translateX(-100%);
+    width: 236px;
     padding: 24px 15px 18px;
     transition: transform 0.25s;
-    transform: translateY(-100%);
   }
   .sidebar.mobile-open {
-    transform: translateY(0);
+    transform: translateX(0);
   }
   .sidebar.mobile-open .brand-wordmark,
   .sidebar.mobile-open .nav-label,
@@ -1205,7 +1204,7 @@ textarea::placeholder {
   .mobile-overlay {
     display: block;
     position: fixed;
-    inset: var(--shop-toolbar-size, 64px) 0 0;
+    inset: 0;
     background: #0008;
     z-index: 49;
     backdrop-filter: blur(3px);

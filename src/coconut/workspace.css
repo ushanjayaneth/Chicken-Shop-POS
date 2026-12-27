@@ -1762,6 +1762,8 @@ td button {
     .side, .nv.open {
       background: linear-gradient(185deg, color-mix(in srgb, var(--side-top) 94%, transparent),
         color-mix(in srgb, var(--side-bottom) 94%, transparent));
+    }
+    .nv.open {
       -webkit-backdrop-filter: blur(18px);
       backdrop-filter: blur(18px);
     }
