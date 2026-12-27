@@ -100,7 +100,7 @@ function ledgerEvents(snapshot, excludedPath = '') {
         event.rawLargeStock -= large;
         event.rawSmallStock -= small;
       } else {
-        const grade = Object.hasOwn(peeledGrades,record.peeledGrade) ? peeledGrades[record.peeledGrade] : peeledGrades.unsorted;
+        const grade = Object.prototype.hasOwnProperty.call(peeledGrades,record.peeledGrade) ? peeledGrades[record.peeledGrade] : peeledGrades.unsorted;
         event[grade.field] -= large + small;
       }
       continue;

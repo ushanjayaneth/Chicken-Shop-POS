@@ -1,3 +1,4 @@
+import {timeoutSignal} from './browser-compat';
 import {useSyncExternalStore} from 'react';
 import type {Snapshot} from '../../shared/types';
 import {isAdminCommit,type AdminAccessConfiguration as Configuration,type SealedAdminAccess} from '../../shared/admin-access';
@@ -78,7 +79,7 @@ export async function unlockAdmin(sourceId:string,pin:string){
     try{
       // Refresh approval when reachable so a changed PIN cannot remain usable
       // online. A network outage still permits the prepared offline unlock.
-      const response=await fetch('/api/cloud?action=admin-unlock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId,pin}),signal:AbortSignal.timeout(12000)});
+      const response=await fetch('/api/cloud?action=admin-unlock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId,pin}),signal:timeoutSignal(12000)});
       const value=await response.json() as {error?:string;adminAccess?:Configuration};
       if(!response.ok)throw Object.assign(new Error(value.error??'Unable to unlock admin access.'),{status:response.status});
       if(value.adminAccess)await configureAdminAccess(sourceId,value.adminAccess);
@@ -123,7 +124,7 @@ export function lockAdmin(sourceId:string|null=currentSource()){
   if(!sourceId)return;
   const enabled=adminAccess(sourceId).enabled;
   grants.delete(sourceId);changed(sourceId);
-  if(enabled&&typeof navigator!=='undefined'&&navigator.onLine!==false)void fetch('/api/cloud?action=admin-lock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId}),signal:AbortSignal.timeout(2000)}).catch(()=>{});
+  if(enabled&&typeof navigator!=='undefined'&&navigator.onLine!==false)void fetch('/api/cloud?action=admin-lock',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceId}),signal:timeoutSignal(2000)}).catch(()=>{});
 }
 export function adminGrant(sourceId:string){return adminAccess(sourceId).unlocked?grants.get(sourceId):undefined;}
 export function requireAdmin(sourceId:string){

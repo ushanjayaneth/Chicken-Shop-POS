@@ -141,7 +141,7 @@ export async function handleCatalog(request: LocalRequest): Promise<unknown | un
     if (values.categoryId) requireLocal(await store.get('category', values.categoryId), 'Category not found.', 404);
     await validateCodes(request, values, existing?.id);
     const { commandId: _commandId, ...parsed } = values;
-    const explicit = existing ? Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.hasOwn(request.body, key))) : parsed;
+    const explicit = existing ? Object.fromEntries(Object.entries(parsed).filter(([key]) => Object.prototype.hasOwnProperty.call(request.body, key))) : parsed;
     const item = { ...existing, ...explicit, id: existing?.id ?? uid('menu') } as MenuItem;
     if (!existing && !item.nameSi) item.nameSi = item.name;
     await store.put('menu', item);

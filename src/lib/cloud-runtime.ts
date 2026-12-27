@@ -1,3 +1,4 @@
+import {randomId, timeoutSignal} from './browser-compat';
 import type {Snapshot,User} from '../../shared/types';
 import type {OfflineCloudState} from '../../shared/offline-cloud';
 import {cloudRequest,endCloudSession} from './cloud-sync';
@@ -37,7 +38,7 @@ async function transport<T>(sourceId:string,action:string,body?:unknown,timeout=
     const command=body as {path?:string;method?:string;body?:unknown}|undefined;
     const grant=adminGrant(sourceId);
     const adminCommand=action==='command'&&command?.path&&isAdminOperation(command.path,command.method??'GET',command.body);
-    const result=await cloudRequest<T>(action,grant&&adminCommand?{...command,adminGrant:grant}:body,{signal:AbortSignal.timeout(timeout),...(grant?{headers:{'x-pos-admin-grant':grant}}:{})});
+    const result=await cloudRequest<T>(action,grant&&adminCommand?{...command,adminGrant:grant}:body,{signal:timeoutSignal(timeout),...(grant?{headers:{'x-pos-admin-grant':grant}}:{})});
     failures.delete(sourceId);connectedSources.add(sourceId);return result;
   }catch(error){if(retryable(error))failedConnection(sourceId);throw error;}
 }
@@ -186,7 +187,7 @@ export async function cloudRuntimeApi<T>(sourceId:string,path:string,body?:unkno
         if((previous.status===401||previous.status===403)&&previous.code!=='ADMIN_LOCKED')throw Object.assign(new Error('Enter your staff PIN to sync your saved bills.'),{status:401});
         if(previous.pending)connected=false;
       }
-      const payload={...body as object,commandId:(body as {commandId?:string})?.commandId??`command-${crypto.randomUUID()}`};
+      const payload={...body as object,commandId:(body as {commandId?:string})?.commandId??randomId('command')};
       const result=await offlineApi<T>(sourceId,url.pathname+url.search,payload,method,{offline:!connected});
       if(!connected)return result;
       let uploaded=await flush(sourceId);
@@ -226,7 +227,7 @@ export async function cloudRuntimeApi<T>(sourceId:string,path:string,body?:unkno
         throw Object.assign(new Error('Your saved bills are still uploading. Retry this change after sync completes.'),{status:503});
       }
     }
-    try{return await transport<T>(sourceId,'command',{sourceId,path:url.pathname+url.search,method,...(body===undefined?{}:{body:{...body as object,...(method==='GET'?{}:{commandId:(body as {commandId?:string})?.commandId??`command-${crypto.randomUUID()}`})}})});}
+    try{return await transport<T>(sourceId,'command',{sourceId,path:url.pathname+url.search,method,...(body===undefined?{}:{body:{...body as object,...(method==='GET'?{}:{commandId:(body as {commandId?:string})?.commandId??randomId('command')})}})});}
     catch(error){if(method==='GET'&&retryable(error))return offlineApi<T>(sourceId,url.pathname+url.search,body,method);throw error;}
   });
 }

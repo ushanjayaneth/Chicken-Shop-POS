@@ -4,6 +4,12 @@ interface WorkerEntry {
   d: string;
   ts: number;
   amt: number;
+  kind?: 'advance' | 'settlement';
+  rawPid?: string;
+  outPid?: string;
+  huskPid?: string;
+  rawCost?: number;
+  huskCosted?: boolean;
 }
 
 interface WageLedger {
@@ -19,19 +25,67 @@ interface RetailExpense {
   cat: string;
   amt: number;
   staffPayment?: true;
+  huskingSettlement?: true;
   payrollDate?: string;
 }
 
+interface RetailSaleItem {
+  pid?: string;
+  n?: string;
+  u?: string;
+  q: number;
+  pr: number;
+  cost: number;
+  pcs?: number;
+}
+
 interface RetailSale {
-  items: { q: number; pr: number; cost: number }[];
+  items: RetailSaleItem[];
   disc: number;
-  pay: 'Cash' | 'Loan';
+  pay?: 'Cash' | 'Loan';
   ret?: 1;
 }
 
+interface RetailProduct {
+  id: string;
+  n: string;
+  cat: string;
+  u: 'pcs' | 'kg' | 'L' | 'bundle';
+  sellU?: 'pcs' | 'kg' | 'L' | 'bundle';
+  role?: 'unhusked' | 'dehusked' | 'husk' | 'large' | 'small' | 'dc';
+  cost: number;
+  stock: number;
+}
+
+interface RetailWaste {
+  id: string;
+  ts: number;
+  pid: string;
+  n: string;
+  q: number;
+  v: number;
+  r: string;
+  m: string;
+}
+
+interface RetailSortBatch {
+  id: string;
+  ts: number;
+  d: string;
+  srcPid: string;
+  total: number;
+  outputs: { pid: string; q: number }[];
+  waste: number;
+  wasteReason?: string;
+  note?: string;
+}
+
 interface RetailState extends WageLedger {
+  p: RetailProduct[];
+  w: RetailWaste[];
+  sr: RetailSortBatch[];
   ex: RetailExpense[];
-  st: { id: string; n: string }[];
+  st: { id: string; n: string; dw?: number; hr?: number }[];
   s: RetailSale[];
   rp: { a: number }[];
   dr: { t: 'in' | 'out'; amt: number; eff: 'cash' | 'profit' | 'income' }[];
@@ -39,7 +93,11 @@ interface RetailState extends WageLedger {
   sp: { a: number }[];
 }
 
+export function roundMoney(value: number): number;
+export function roundQuantity(value: number): number;
 export function retailView(snapshot: Record<string, unknown>): RetailState;
+export function retailSaleTotals(sale: Pick<RetailSale, 'items' | 'disc'>): { r: number; c: number; p: number };
 export function retailWageBalance(state: WageLedger, workerId: string, asOf?: string, from?: string): { earned: number; paid: number; balance: number };
-export function retailExpenses(state: Pick<RetailState, 'wp' | 'ex' | 'st'>): RetailExpense[];
+export function retailExpenses(state: Pick<RetailState, 'wp' | 'ex' | 'st' | 'at' | 'hk'>): RetailExpense[];
+export function retailHuskingPayments(state: Pick<RetailState, 'wp' | 'ex' | 'st' | 'at' | 'hk'>): RetailExpense[];
 export function retailDrawer(state: RetailState): Record<'cs' | 'rp' | 'di' | 'pu' | 'sp' | 'ex' | 'dc' | 'bal', number>;

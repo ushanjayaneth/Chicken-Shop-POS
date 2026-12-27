@@ -345,9 +345,16 @@ export default function POS({
     play(delta < 0 ? 'remove' : 'add');
     setLines((previous) =>
       previous
-        .map((l) =>
-          l.menuItemId === id ? { ...l, quantity: roundSaleQuantity(l.quantity + delta),discount:Math.min(l.discount||0,Math.max(0,l.quantity+delta)*(pricedMenu.find(item=>item.id===id)?.price||0)) } : l,
-        )
+        .map((l) => {
+          if (l.menuItemId !== id) return l;
+          const nextQty = roundSaleQuantity(l.quantity + delta);
+          const price = pricedMenu.find((item) => item.id === id)?.price || 0;
+          return {
+            ...l,
+            quantity: nextQty,
+            discount: Math.min(l.discount || 0, Math.max(0, lineAmount(price, nextQty))),
+          };
+        })
         .filter((l) => l.quantity > 0),
     );
   }

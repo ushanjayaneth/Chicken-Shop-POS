@@ -1,9 +1,12 @@
+import { cloneData, randomId } from "../lib/browser-compat";
 import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
   retailExpenses,
+  retailHuskingPayments,
   retailSaleTotals as sT,
   retailWageBalance,
+  roundMoney,
 } from "../../shared/coconut/retail.mjs";
 import { showCoconutReceipt } from "./receipt.js";
 import {demoMode, demoStorageKey, shopDemoUrl} from "../lib/demo-mode";
@@ -11,9 +14,9 @@ import {isFullscreen, subscribeFullscreen, toggleFullscreen} from "../lib/fullsc
 import {googlePhotoSearchUrl} from "../../shared/product-photo-catalog";
 
 const $ = (s) => document.querySelector(s),
-  V = (i) => $("#" + i).value,
-  N = (i) => +V(i) || 0;
-const uid = () => crypto.randomUUID();
+  V = (i) => $("#" + i)?.value ?? "",
+  N = (i) => +String(V(i)).replace(/,/g, "").trim() || 0;
+const uid = () => randomId();
 const f = (n) =>
   (+n || 0).toLocaleString("en-US", {
     minimumFractionDigits: 2,
@@ -83,7 +86,7 @@ function image(product) {
 
 function useState(state) {
   S = state;
-  baseline = structuredClone(state);
+  baseline = cloneData(state);
 }
 
 export function renderRetail(state, persist) {
@@ -126,7 +129,7 @@ async function save() {
     useState(state);
     return true;
   } catch (error) {
-    S = structuredClone(baseline);
+    S = cloneData(baseline);
     toast(error.message);
     return false;
   } finally {
@@ -197,9 +200,23 @@ function toast(t, bad, quiet) {
     m.style.display = "none";
   }, 3500);
 }
+const isPcsToKg = (p) => Boolean(p && p.u === "pcs" && p.sellU === "kg");
+const roundCost = (n) => Math.round((+n || 0) * 10000) / 10000;
 const P = (id) => S.p.find((p) => p.id == id),
   CU = (id) => S.cu.find((c) => c.id == id),
   SU = (id) => S.su.find((c) => c.id == id);
+const roleMatch = {
+  unhusked: /unhusk|raw|ලෙලි\s*සහිත/i,
+  dehusked: /dehusk|peeled|ලෙලි\s*ගැසූ|ලෙලි\s*ගහපු/i,
+  husk: /^coconut husk$|husk(?!.*chip)|ලෙලි$/i,
+  large: /large|ලොකු/i,
+  small: /small|පොඩි/i,
+  dc: /\bdc\b/i,
+};
+const findRoleProduct = (role) =>
+  S.p.find((p) => p.role === role) ||
+  S.p.find((p) => roleMatch[role]?.test(p.n)) ||
+  null;
 const ok = () => S.s.filter((s) => !s.ret),
   inR = (t, a, b) => {
     const k = dk(t);
@@ -213,29 +230,34 @@ const bal = (id) =>
 const owe = (id) =>
   S.pu
     .filter((u) => u.sid == id && !u.paid)
-    .reduce((a, u) => a + u.q * u.c, 0) -
+    .reduce((a, u) => a + roundMoney(u.q * u.c), 0) -
   S.sp.filter((x) => x.sid == id).reduce((a, x) => a + x.a, 0);
 function sum(a, b) {
-  const o = { r: 0, c: 0, n: 0, w: 0, x: 0, by: { Cash: 0, Loan: 0 } };
+  const o = { r: 0, c: 0, n: 0, w: 0, x: 0, hkPaid: 0, by: { Cash: 0, Loan: 0 } };
   ok()
     .filter((s) => inR(s.ts, a, b))
     .forEach((s) => {
       const t = sT(s);
-      o.r += t.r;
-      o.c += t.c;
+      o.r = roundMoney(o.r + t.r);
+      o.c = roundMoney(o.c + t.c);
       o.n++;
-      o.by[s.pay] = (o.by[s.pay] || 0) + t.r;
+      o.by[s.pay] = roundMoney((o.by[s.pay] || 0) + t.r);
     });
-  S.w.filter((w) => inR(w.ts, a, b)).forEach((w) => (o.w += w.v));
+  S.w.filter((w) => inR(w.ts, a, b)).forEach((w) => (o.w = roundMoney(o.w + w.v)));
   o.expenses = retailExpenses(S).filter((expense) => {
     const date = expense.payrollDate ?? dk(expense.ts);
     return date >= a && date <= b;
   });
-  o.x = o.expenses.reduce((total, expense) => total + expense.amt, 0);
+  o.huskingPayments = retailHuskingPayments(S).filter((payment) => {
+    const date = payment.payrollDate ?? dk(payment.ts);
+    return date >= a && date <= b;
+  });
+  o.x = roundMoney(o.expenses.reduce((total, expense) => total + expense.amt, 0));
+  o.hkPaid = roundMoney(o.huskingPayments.reduce((total, payment) => total + payment.amt, 0));
   o.oi = 0;
-  S.oi.filter((e) => inR(e.ts, a, b)).forEach((e) => (o.oi += e.amt));
-  o.g = o.r - o.c;
-  o.net = o.g - o.w - o.x + o.oi;
+  S.oi.filter((e) => inR(e.ts, a, b)).forEach((e) => (o.oi = roundMoney(o.oi + e.amt)));
+  o.g = roundMoney(o.r - o.c);
+  o.net = roundMoney(o.g - o.w - o.x + o.oi);
   return o;
 }
 const st = (l, v, c) =>
@@ -253,9 +275,10 @@ const NI = {
   ov: "📊",
   pos: "🛒",
   sl: "🧾",
+  hk: "🥥",
   inv: "📦",
   wa: "🗑️",
-  pr: "🥥",
+  pr: "🏷️",
   pc: "🚚",
   cu: "👥",
   dr: "💰",
@@ -267,6 +290,7 @@ const NAV = [
   ["ov", "Overview"],
   ["pos", "Point of sale"],
   ["sl", "Sales & returns"],
+  ["hk", "Husking & sorting"],
   ["inv", "Inventory"],
   ["wa", "Wastage"],
   ["pr", "Products"],
@@ -276,6 +300,11 @@ const NAV = [
   ["ac", "Accounting"],
   ["hr", "Staff & payroll"],
   ["settings", "Settings"],
+];
+const NAV_GROUPS = [
+  { label: "WORKSPACE", keys: ["ov", "pos", "sl"] },
+  { label: "PROCESSING & STOCK", keys: ["hk", "inv", "wa", "pr", "pc"] },
+  { label: "MANAGEMENT", keys: ["cu", "dr", "ac", "hr", "settings"] },
 ];
 let ovM = 0,
   tab = "pos",
@@ -295,17 +324,30 @@ function draw() {
     matchMedia("(pointer:fine) and (prefers-reduced-motion:no-preference)")
       .matches;
   const previousNav = moveNav ? $(".nv .on")?.getBoundingClientRect() : null;
+  const navLookup = new Map(NAV.map((n, index) => [n[0], { title: n[1], index }]));
+  const navGroupsHtml = NAV_GROUPS.map((group) => {
+    const buttons = group.keys
+      .map((key) => {
+        const entry = navLookup.get(key);
+        if (!entry) return "";
+        return `<button style="--i:${entry.index}" ${key === tab ? 'class="on" aria-current="page"' : ""} ${action("click", () => navigate(key))}><span class="ic">${NI[key]}</span><span>${entry.title}</span></button>`;
+      })
+      .join("");
+    return `<div class="nav-section"><div class="nav-group-label">${group.label}</div>${buttons}</div>`;
+  }).join("");
   mount(
     $("#sd"),
-    `<div class="sh"><h1><span class="lg">🥥</span><span>Coconut<small>Workspace</small></span></h1><button class="hb${navO ? " op" : ""}" ${action(
+    `<div class="sh"><button class="hb${navO ? " op" : ""}" ${action(
       "click",
       () => {
         navO = !navO;
         draw();
       },
-    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${NAV.map((n, i) => `<button style="--i:${i}" ${n[0] === tab ? 'class="on" aria-current="page"' : ""} ${action("click", () => navigate(n[0]))}><span class="ic">${NI[n[0]]}</span><span>${n[1]}</span></button>`).join("")}
-    <a id="ccShopLink" class="nav-demo nav-shop" href="${demoMode ? shopDemoUrl : "/"}"><span aria-hidden="true">↗</span>${demoMode ? "Shop demo" : "Shop POS"}</a>
-    <a id="ccDemoLink" class="nav-demo" href="/coconut.html${demoMode ? "" : "?demo=1"}" data-active="${demoMode}"><span aria-hidden="true"></span>${demoMode ? "Exit demo" : "Open demo"}</a></nav>`,
+    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button><h1><span class="lg">🥥</span><span>Coconut<small>Workspace</small></span></h1></div>${navO ? `<div class="cc-nav-backdrop" aria-hidden="true" ${action("click", () => { navO = 0; draw(); })}></div>` : ""}<nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${navGroupsHtml}
+    <div class="nv-footer">
+      <a id="ccShopLink" class="nav-demo nav-shop" href="${demoMode ? shopDemoUrl : "/"}"><span aria-hidden="true">↗</span>${demoMode ? "Shop demo" : "Shop POS"}</a>
+      <a id="ccDemoLink" class="nav-demo" href="/coconut.html${demoMode ? "" : "?demo=1"}" data-active="${demoMode}"><span aria-hidden="true"></span>${demoMode ? "Exit demo" : "Open demo"}</a>
+    </div></nav>`,
   );
   const title = NAV.find((n) => n[0] === tab)[1];
   const date = new Date().toLocaleDateString("en-GB", {
@@ -484,8 +526,8 @@ function gridH() {
           <span class="im">${image(p)}</span>
           <span class="tb">
             <b>${E(p.n)}</b>
-            <small id="pos-stock-${E(p.id)}">${p.stock <= p.min && p.min > 0 ? `<span class="lo">Low stock · ${q(p.stock)} left</span>` : `Stock ${q(p.stock)} ${E(p.u)}`}</small>
-            <span class="pr"><span class="pc">Enter price</span><span class="pl" aria-hidden="true">+</span></span>
+            <small id="pos-stock-${E(p.id)}">${p.stock <= p.min && p.min > 0 ? `<span class="lo">Low stock · ${q(p.stock)} left</span>` : `Stock ${q(p.stock)} ${E(p.u)}${isPcsToKg(p) ? " · Sell kg" : ""}`}</small>
+            <span class="pr"><span class="pc">${isPcsToKg(p) ? "Price / kg" : "Enter price"}</span><span class="pl" aria-hidden="true">+</span></span>
           </span>
         </button>`,
     ).join("") || '<div class="card pos-product-empty">No products match.</div>'
@@ -565,7 +607,7 @@ function vPos(title, date) {
   </div>
   ${cart.length ? `<button type="button" class="cbar${NL >= 0 ? " bump" : ""}" ${action("click", () => {
     $("#cart").scrollIntoView({behavior: "smooth"});
-  })}><span>${cart.length} ${cart.length === 1 ? "line" : "lines"} · Rs. ${f(cart.reduce((a, l) => a + l.q * l.pr, 0) - disc)}</span><b>View order ↓</b></button>` : ""}`;
+  })}><span id="cbar-text">${cart.length} ${cart.length === 1 ? "line" : "lines"} · Rs. ${f(roundMoney(cart.reduce((a, l) => a + roundMoney(l.q * l.pr), 0) - disc))}</span><b>View order ↓</b></button>` : ""}`;
 }
 function openSale(id) {
   SO = id;
@@ -573,37 +615,46 @@ function openSale(id) {
 }
 function saleM() {
   const p = P(SO),
+    dual = isPcsToKg(p),
+    sellUnit = dual ? "kg" : p.u,
     la = S.s.find((s) => !s.ret && s.items.some((i) => i.pid == SO)),
     li = la && la.items.find((i) => i.pid == SO),
-    inC = cart.filter((x) => x.pid == SO).reduce((a, x) => a + x.q, 0);
+    inC = cart.filter((x) => x.pid == SO).reduce((a, x) => a + (x.pcs ?? x.q), 0);
   return `<div class="ov" ${action("click", (event, element) => {
     if (event.target == element) {
       SO = null;
       draw();
     }
-  })}><div class="md" style="max-width:380px" role="dialog" aria-modal="true" aria-labelledby="pos-sale-title"><h3 id="pos-sale-title">${E(p.ic)} ${E(p.n)}</h3>
- <div class="mut" style="margin-bottom:10px">Stock ${q(p.stock)} ${E(p.u)}${inC ? " (in order: " + q(inC) + ")" : ""} · cost Rs. ${f(p.cost)}/${E(p.u)}${li ? " · last sold Rs. " + f(li.pr) : ""}</div>
+  })}><div class="md" style="max-width:420px" role="dialog" aria-modal="true" aria-labelledby="pos-sale-title"><h3 id="pos-sale-title">${E(p.ic)} ${E(p.n)}</h3>
+ <div class="mut" style="margin-bottom:10px">Stock ${q(p.stock)} ${E(p.u)}${inC ? " (in order: " + q(inC) + " " + E(p.u) + ")" : ""} · cost Rs. ${f(p.cost)}/${E(p.u)}${li ? " · last sold Rs. " + f(li.pr) + "/" + E(li.u) : ""}</div>
  <div class="row">${inp(
    "sp_",
-   "Selling price per " + p.u + " (Rs.)",
+   "Selling price per " + sellUnit + " (Rs.)",
    "number",
    "",
-   `${action("input", () => {
-     return svw();
-   })} ${action("keydown", (event, element) => {
+   `${action("input", () => svw())} ${action("keydown", (event) => {
      if (event.key == "Enter") $("#sq").focus();
    })}`,
  )}${inp(
    "sq",
-   "Count (" + p.u + ")",
+   dual ? "Weight sold (kg)" : "Count (" + p.u + ")",
    "number",
    1,
-   `${action("input", () => {
-     return svw();
-   })} ${action("keydown", (event, element) => {
+   `${action("input", () => svw())} ${action("keydown", (event) => {
+     if (event.key == "Enter") {
+       if (dual) $("#spcs").focus();
+       else addSale();
+     }
+   })}`,
+ )}${dual ? inp(
+   "spcs",
+   "Coconuts for this weight (pcs)",
+   "number",
+   "",
+   `${action("input", () => svw())} ${action("keydown", (event) => {
      if (event.key == "Enter") addSale();
    })}`,
- )}</div>
+ ) : ""}</div>
  <div class="pv" id="svp"></div>
  <div class="row" style="margin-top:14px"><button class="g" ${action(
    "click",
@@ -617,6 +668,7 @@ function saleM() {
 }
 function svw() {
   const p = P(SO),
+    dual = isPcsToKg(p),
     e = $("#svp");
   if (!e) return;
   if (V("sp_") === "") {
@@ -626,67 +678,144 @@ function svw() {
   }
   const pr = N("sp_"),
     n = N("sq"),
-    pf = n * (pr - p.cost),
-    lo = pr < p.cost;
-  e.className = "pv " + (pf < 0 ? "l" : "p");
+    pcs = dual ? N("spcs") : n;
+  if (dual && !(pcs > 0)) {
+    e.className = "pv";
+    e.textContent = `Total Rs. ${f(roundMoney(n * pr))} · Enter coconut count (pcs) to calculate profit & stock`;
+    return;
+  }
+  const rev = roundMoney(n * pr),
+    cost = roundMoney(pcs * p.cost),
+    pf = roundMoney(rev - cost),
+    lo = pf < 0;
+  e.className = "pv " + (lo ? "l" : "p");
   e.textContent =
-    (lo ? `⚠ Selling below cost (Rs. ${f(p.cost)}) · ` : "") +
-    `Total Rs. ${f(n * pr)} · ${pf < 0 ? "Loss" : "Profit"} Rs. ${sg(pf)}`;
+    (lo ? `⚠ Selling below cost (Rs. ${f(cost)}) · ` : "") +
+    `Total Rs. ${f(rev)} · ${lo ? "Loss" : "Profit"} Rs. ${sg(pf)}`;
   const i = $("#sp_");
-  i.style.borderColor = lo ? "var(--ls)" : "";
-  i.style.color = lo ? "var(--ls)" : "";
+  if (i) {
+    i.style.borderColor = lo ? "var(--ls)" : "";
+    i.style.color = lo ? "var(--ls)" : "";
+  }
 }
 function addSale() {
   const p = P(SO);
+  const dual = isPcsToKg(p);
   if (V("sp_") === "") return toast("Enter the selling price");
   const pr = N("sp_"),
-    n = N("sq");
+    n = q(N("sq")),
+    pcs = dual ? q(N("spcs")) : n;
   if (!Number.isFinite(n) || !(n > 0) || !Number.isFinite(pr) || pr < 0)
-    return toast("Enter a valid price and count");
-  const inC = cart.filter((x) => x.pid == SO).reduce((a, x) => a + x.q, 0);
-  if (inC + n > p.stock + 1e-9)
+    return toast(dual ? "Enter a valid price and weight" : "Enter a valid price and count");
+  if (dual && (!Number.isFinite(pcs) || !(pcs > 0)))
+    return toast("Enter the number of coconuts (pcs) for this weight");
+  const inC = cart.filter((x) => x.pid == SO).reduce((a, x) => a + (x.pcs ?? x.q), 0);
+  if (inC + pcs > p.stock + 1e-9)
     return toast(
       "Not enough stock: " + p.n + " (" + q(p.stock) + " " + p.u + ")",
     );
   const l = cart.find((x) => x.pid == SO && x.pr == pr);
   if (!l && cart.length >= 98)
     return toast("This bill can contain up to 98 lines.");
-  l ? (l.q = q(l.q + n)) : cart.push({ pid: SO, q: n, pr });
+  if (l) {
+    l.q = q(l.q + n);
+    if (dual) l.pcs = q((l.pcs || 0) + pcs);
+  } else {
+    cart.push(dual ? { pid: SO, q: n, pr, pcs } : { pid: SO, q: n, pr });
+  }
   NL = l ? cart.indexOf(l) : cart.length - 1;
   SO = null;
   play("add");
   draw();
 }
-function cartH() {
+function computeCartMetrics() {
   let r = 0,
     c = 0;
+  const lines = cart.map((l) => {
+    const p = P(l.pid),
+      rev = roundMoney((+l.q || 0) * (+l.pr || 0)),
+      cost = roundMoney((+(l.pcs ?? l.q) || 0) * (p?.cost || 0)),
+      pf = roundMoney(rev - cost);
+    r = roundMoney(r + rev);
+    c = roundMoney(c + cost);
+    return { rev, cost, pf, lo: pf < 0 };
+  });
+  const t = roundMoney(r - (+disc || 0)),
+    pf = roundMoney(t - c);
+  return { r, c, t, pf, lines };
+}
+function updateCartTotals() {
+  const m = computeCartMetrics();
+  cart.forEach((l, k) => {
+    const info = m.lines[k];
+    const lineNode = $("#cart-line-" + k);
+    const profEl = $("#cart-line-profit-" + k);
+    if (profEl && info) {
+      profEl.className = cl(info.pf);
+      profEl.innerHTML = `${info.pf < 0 ? "<b>⚠ loss</b>" : "profit"} ${sg(info.pf)}`;
+    }
+    if (lineNode && info) {
+      lineNode.style.background = info.lo ? "var(--lsb)" : "";
+      lineNode.style.borderRadius = info.lo ? "8px" : "";
+      lineNode.style.padding = info.lo ? "8px" : "";
+    }
+  });
+  const sub = $("#cart-subtotal"),
+    cst = $("#cart-cost"),
+    pbox = $("#cart-profit-box"),
+    tot = $("#cart-total"),
+    cbar = $("#cbar-text");
+  if (sub) sub.textContent = "Rs. " + f(m.r);
+  if (cst) cst.textContent = "Rs. " + f(m.c);
+  if (tot) tot.textContent = "Rs. " + f(m.t);
+  if (pbox) {
+    pbox.className = "pv " + (cart.length ? (m.pf < 0 ? "l" : "p") : "");
+    pbox.textContent = `${m.pf < 0 ? "Loss" : "Profit"} on this bill: Rs. ${sg(cart.length ? m.pf : 0)}`;
+  }
+  if (cbar) cbar.textContent = `${cart.length} ${cart.length === 1 ? "line" : "lines"} · Rs. ${f(m.t)}`;
+}
+function cartH() {
+  const m = computeCartMetrics();
   const rows = cart
     .map((l, k) => {
       const p = P(l.pid),
-        pf = l.q * (l.pr - p.cost);
-      r += l.q * l.pr;
-      c += l.q * p.cost;
-      const lo = l.pr < p.cost;
-      return `<div class="ln${k == NL ? " new" : ""}" ${lo ? 'style="background:var(--lsb);border-radius:8px;padding:8px"' : ""}><div><b>${E(p.n)}</b><small>cost ${f(p.cost)}/${E(p.u)} · <span class="${cl(pf)}">${pf < 0 ? "<b>⚠ loss</b>" : "profit"} ${sg(pf)}</span></small></div><input type="number" step="any" aria-label="Quantity for ${E(p.n)}" value="${l.q}" ${action(
-        "change",
+        dual = isPcsToKg(p),
+        info = m.lines[k];
+      return `<div id="cart-line-${k}" class="ln${k == NL ? " new" : ""}${dual ? " ln-dual" : ""}" ${info.lo ? 'style="background:var(--lsb);border-radius:8px;padding:8px"' : ""}><div><b>${E(p.n)}</b><small>cost ${f(p.cost)}/${E(p.u)} · <span id="cart-line-profit-${k}" class="${cl(info.pf)}">${info.pf < 0 ? "<b>⚠ loss</b>" : "profit"} ${sg(info.pf)}</span></small></div><input type="number" step="any" aria-label="${dual ? "Weight (kg) for " : "Quantity for "}${E(p.n)}" value="${l.q}" ${action(
+        "input",
         (_, element) => {
-          cart[k].q = +element.value;
-          draw();
+          cart[k].q = +String(element.value).replace(/,/g, "") || 0;
+          updateCartTotals();
         },
-      )}><input type="number" step="any" aria-label="Price for ${E(p.n)}" value="${l.pr}" ${lo ? 'style="border-color:var(--ls);color:var(--ls)"' : ""} ${action(
-        "change",
+      )} ${action("change", (_, element) => {
+        const val = q(+String(element.value).replace(/,/g, "") || 0);
+        if (!(val > 0)) toast("Enter a valid quantity");
+        cart[k].q = val;
+        updateCartTotals();
+      })}>${dual ? `<input type="number" step="any" aria-label="Coconut count (pcs) for ${E(p.n)}" title="Nuts (pcs)" value="${l.pcs || ""}" ${action(
+        "input",
         (_, element) => {
-          cart[k].pr = +element.value;
-          draw();
+          cart[k].pcs = +String(element.value).replace(/,/g, "") || 0;
+          updateCartTotals();
         },
-      )}><button type="button" class="x" aria-label="Remove ${E(p.n)}" ${action("click", () => {
+      )} ${action("change", (_, element) => {
+        cart[k].pcs = q(+String(element.value).replace(/,/g, "") || 0);
+        updateCartTotals();
+      })}>` : ""}<input type="number" step="any" aria-label="Price for ${E(p.n)}" value="${l.pr}" ${info.lo ? 'style="border-color:var(--ls);color:var(--ls)"' : ""} ${action(
+        "input",
+        (_, element) => {
+          cart[k].pr = +String(element.value).replace(/,/g, "") || 0;
+          updateCartTotals();
+        },
+      )} ${action("change", (_, element) => {
+        cart[k].pr = +String(element.value).replace(/,/g, "") || 0;
+        updateCartTotals();
+      })}><button type="button" class="x" aria-label="Remove ${E(p.n)}" ${action("click", () => {
         cart.splice(k, 1);
         draw();
       })}>×</button></div>`;
     })
     .join("");
-  const t = r - disc,
-    pf = t - c;
   return `<header class="pos-order-head"><h3 id="pos-order-title">Current order</h3><span>${cart.length} ${cart.length === 1 ? "line" : "lines"}</span></header>
  ${sel(
    "cs",
@@ -703,23 +832,26 @@ function cartH() {
    "Cart discount (Rs.)",
    "number",
    disc || "",
-   `${action("change", (_, element) => {
-     disc = +element.value;
-     draw();
+   `${action("input", (_, element) => {
+     disc = +String(element.value).replace(/,/g, "") || 0;
+     updateCartTotals();
+   })} ${action("change", (_, element) => {
+     disc = +String(element.value).replace(/,/g, "") || 0;
+     updateCartTotals();
    })}`,
  )}
- <div class="tot"><span>Subtotal</span><b>Rs. ${f(r)}</b></div><div class="tot"><span>Cost of goods</span><span>Rs. ${f(c)}</span></div>
- <div class="pv ${cart.length ? (pf < 0 ? "l" : "p") : ""}">${pf < 0 ? "Loss" : "Profit"} on this bill: Rs. ${sg(cart.length ? pf : 0)}</div>
+ <div class="tot"><span>Subtotal</span><b id="cart-subtotal">Rs. ${f(m.r)}</b></div><div class="tot"><span>Cost of goods</span><span id="cart-cost">Rs. ${f(m.c)}</span></div>
+ <div id="cart-profit-box" class="pv ${cart.length ? (m.pf < 0 ? "l" : "p") : ""}">${m.pf < 0 ? "Loss" : "Profit"} on this bill: Rs. ${sg(cart.length ? m.pf : 0)}</div>
  <div class="seg pos-payment-method" role="group" aria-label="Payment method">${["Cash", "Loan"]
    .map(
-     (m) =>
-       `<button type="button" class="${m == pay ? "on" : ""}" aria-pressed="${m === pay}" ${action("click", () => {
-         pay = m;
+     (mName) =>
+       `<button type="button" class="${mName == pay ? "on" : ""}" aria-pressed="${mName === pay}" ${action("click", () => {
+         pay = mName;
          draw();
-       })}>${m}</button>`,
+       })}>${mName}</button>`,
    )
    .join("")}</div>
- <div class="tot pos-order-total"><span class="big">Total</span><span class="big">Rs. ${f(t)}</span></div>
+ <div class="tot pos-order-total"><span class="big">Total</span><span id="cart-total" class="big">Rs. ${f(m.t)}</span></div>
  <div class="pos-order-actions"><button type="button" class="b" ${action("click", () => {
    return charge();
  })}>Charge order</button><button type="button" class="g" ${action("click", () => charge(true))}>Charge &amp; print</button><button type="button" class="g" ${action(
@@ -758,22 +890,24 @@ async function charge(printReceipt = false) {
   if (pay == "Loan" && !cust) return toast("Choose a customer for a loan sale");
   for (const l of cart) {
     const p = P(l.pid);
+    const dual = isPcsToKg(p);
     if (
       !p ||
       !Number.isFinite(l.q) ||
       !(l.q > 0) ||
       !Number.isFinite(l.pr) ||
-      l.pr < 0
+      l.pr < 0 ||
+      (dual && (!Number.isFinite(l.pcs) || !(l.pcs > 0)))
     )
-      return toast("Check the product quantity and price");
+      return toast(dual ? "Check the weight, coconut count and price" : "Check the product quantity and price");
     if (
-      cart.filter((x) => x.pid == l.pid).reduce((a, x) => a + x.q, 0) >
+      cart.filter((x) => x.pid == l.pid).reduce((a, x) => a + (x.pcs ?? x.q), 0) >
       p.stock + 1e-9
     )
       return toast("Not enough stock: " + p.n);
   }
-  const subtotal = cart.reduce((total, line) => total + line.q * line.pr, 0);
-  if (!Number.isFinite(disc) || disc < 0 || disc > subtotal)
+  const subtotal = roundMoney(cart.reduce((total, line) => total + roundMoney(line.q * line.pr), 0));
+  if (!Number.isFinite(disc) || disc < 0 || disc > subtotal + 1e-6)
     return toast("Check the discount");
   const s = {
     id: uid(),
@@ -781,16 +915,25 @@ async function charge(printReceipt = false) {
     ts: Date.now(),
     items: cart.map((l) => {
       const p = P(l.pid);
-      return { pid: p.id, n: p.n, u: p.u, q: l.q, pr: l.pr, cost: p.cost };
+      const dual = isPcsToKg(p);
+      return {
+        pid: p.id,
+        n: p.n,
+        u: dual ? "kg" : p.u,
+        q: q(l.q),
+        pr: l.pr,
+        cost: p.cost,
+        ...(dual ? { pcs: q(l.pcs) } : {}),
+      };
     }),
-    disc,
+    disc: roundMoney(disc),
     pay,
     cid: cust,
     mode,
   };
   s.items.forEach((i) => {
     const p = P(i.pid);
-    p.stock = q(p.stock - i.q);
+    p.stock = q(p.stock - (i.pcs ?? i.q));
   });
   S.s.unshift(s);
   if (!(await save())) return;
@@ -825,7 +968,9 @@ function vSl() {
       return [
         s.no,
         dt(s.ts),
-        s.items.map((i) => E(i.n) + " ×" + q(i.q)).join(", "),
+        s.items
+          .map((i) => `${E(i.n)} ×${q(i.q)}${i.pcs ? ` ${E(i.u)} (${q(i.pcs)} pcs)` : ""}`)
+          .join(", "),
         c ? E(c.n) : "Walk-in",
         E(s.pay),
         f(t.r),
@@ -849,28 +994,111 @@ async function ret(id) {
   s.ret = 1;
   s.items.forEach((i) => {
     const p = P(i.pid);
-    if (p) p.stock = q(p.stock + i.q);
+    if (p) p.stock = q(p.stock + (i.pcs ?? i.q));
   });
   if (!(await save())) return;
   draw();
   toast("Bill #" + s.no + " returned – stock restored");
 }
 /* Inventory */
+const ROLE_LABELS = {
+  unhusked: "Unhusked",
+  dehusked: "Dehusked",
+  husk: "Husk",
+  large: "Large",
+  small: "Small",
+  dc: "DC",
+};
 function vInv() {
-  const sv = S.p.reduce((a, p) => a + p.stock * p.cost, 0),
+  const sv = roundMoney(S.p.reduce((a, p) => a + roundMoney(p.stock * p.cost), 0)),
     lo = S.p.filter((p) => p.min > 0 && p.stock <= p.min);
   return `<div class="grid">${st("Stock value (at cost)", "Rs. " + f(sv))}${st("Low stock items", lo.length, lo.length ? "ls" : "")}</div>
- <div class="card">${tbl(
+ <div class="card"><div class="row" style="margin-bottom:10px"><button class="b" ${action("click", () => navigate("hk"))}>🥥 Husking &amp; sorting</button><button class="g" ${action("click", () => wz("pc"))}>+ Add stock</button></div>${tbl(
    ["Product", "Stock", "Avg cost", "Value", "Status"],
    S.p.map((p) => [
-     th(p) + E(p.n),
+     th(p) +
+       E(p.n) +
+       (p.role ? ` <span class="role-chip">${E(ROLE_LABELS[p.role] || p.role)}</span>` : "") +
+       (isPcsToKg(p) ? ' <span class="role-chip">Sell kg</span>' : ""),
      `<b class="${p.min > 0 && p.stock <= p.min ? "ls" : ""}">${q(p.stock)} ${E(p.u)}</b>`,
      f(p.cost),
-     f(p.stock * p.cost),
+     f(roundMoney(p.stock * p.cost)),
      p.min > 0 && p.stock <= p.min ? '<b class="ls">Low stock</b>' : "OK",
    ]),
  )}
- <div class="em">Stock goes up when you add it in Purchases, and down when you sell or record wastage.</div></div>`;
+ <div class="em">Stock updates when you buy stock, husk &amp; sort coconuts, sell, or record wastage.</div></div>`;
+}
+/* Husking & sorting */
+function vHk() {
+  const raw = findRoleProduct("unhusked"),
+    deh = findRoleProduct("dehusked"),
+    husk = findRoleProduct("husk"),
+    large = findRoleProduct("large"),
+    small = findRoleProduct("small"),
+    dc = findRoleProduct("dc");
+  const stockCards = [
+    raw && st("Unhusked (raw)", `${q(raw.stock)} ${raw.u}`),
+    deh && st("Dehusked (unsorted)", `${q(deh.stock)} ${deh.u}`),
+    husk && st("Coconut husks", `${q(husk.stock)} ${husk.u}`),
+    large && st("Sorted – Large", `${q(large.stock)} ${large.u}`),
+    small && st("Sorted – Small", `${q(small.stock)} ${small.u}`),
+    dc && st("DC Coconut", `${q(dc.stock)} ${dc.u}`),
+  ].filter(Boolean).join("");
+  const workerName = (sid) => S.st.find((w) => w.id === sid)?.n ?? sid;
+  const prodName = (pid) => P(pid)?.n ?? pid;
+  return `<div class="card">
+    <h3>Coconut processing</h3>
+    <div class="em" style="margin-top:0">Husk unhusked coconuts (updates raw, dehusked &amp; husk stock together; husk cost = husking rate paid per nut). Then sort dehusked nuts into Large, Small, DC &amp; rejects.</div>
+    <div class="row">
+      <button type="button" class="b" ${action("click", () => {
+        if (!S.st.length) {
+          toast("Add a husking worker in Staff & payroll first.");
+          return navigate("hr");
+        }
+        wz("hk", {
+          rawPid: raw?.id || "",
+          outPid: deh?.id || "",
+          huskPid: husk?.id || "",
+          d: hrD,
+        });
+      })}>+ Husking batch</button>
+      <button type="button" class="g" ${action("click", () => {
+        if (!S.p.length) return toast("Add your coconut products first.");
+        wz("sr", { srcPid: deh?.id || "", d: hrD, outputs: {} });
+      })}>+ Sort dehusked batch</button>
+      <button type="button" class="g" ${action("click", () => wz("pc"))}>+ Buy husks / stock</button>
+    </div>
+  </div>
+  ${stockCards ? `<div class="grid">${stockCards}</div>` : '<div class="card em">Tip: Tag your products with roles (Unhusked, Dehusked, Husk, Large, Small, DC) in <b>Products → Edit</b> so processing picks them automatically.</div>'}
+  <div class="card"><h3>Recent husking batches</h3>${tbl(
+    ["Date", "Worker", "Nuts", "Rate", "Wages earned", "Stock flow", ""],
+    (S.hk || []).slice(0, 40).map((h) => [
+      E(h.d),
+      E(workerName(h.sid)),
+      q(h.n),
+      "Rs. " + f(h.r),
+      "Rs. " + f(h.amt),
+      h.rawPid || h.outPid || h.huskPid
+        ? [
+            h.rawPid ? `−${q(h.n)} ${E(prodName(h.rawPid))}` : "",
+            h.outPid ? `+${q(h.n)} ${E(prodName(h.outPid))}` : "",
+            h.huskPid ? `+${q(h.n)} ${E(prodName(h.huskPid))}${h.huskCosted ? " (cost Rs. " + f(h.r) + ")" : ""}` : "",
+          ].filter(Boolean).join(" · ")
+        : "<i>Earnings only</i>",
+      `<button type="button" class="x" aria-label="Undo husking batch" ${action("click", () => delHk(h.id))}>×</button>`,
+    ]),
+  )}</div>
+  <div class="card"><h3>Recent sorting batches</h3>${tbl(
+    ["Date", "From", "Sorted total", "Outputs", "Rejects / waste", ""],
+    (S.sr || []).slice(0, 40).map((sr) => [
+      E(sr.d),
+      E(prodName(sr.srcPid)),
+      q(sr.total),
+      sr.outputs.map((o) => `${E(prodName(o.pid))}: ${q(o.q)}`).join(", ") || "–",
+      sr.waste > 0 ? `<b class="ls">${q(sr.waste)}</b>${sr.wasteReason ? " · " + E(sr.wasteReason) : ""}` : "0",
+      `<button type="button" class="x" aria-label="Undo sorting batch" ${action("click", () => delSr(sr.id))}>×</button>`,
+    ]),
+  )}</div>`;
 }
 /* Wastage */
 function vWa() {
@@ -925,7 +1153,10 @@ function vPr() {
        () => {
          return qpick(p.id);
        },
-     )}>${th(p)}</span>` + E(p.n),
+     )}>${th(p)}</span>` +
+       E(p.n) +
+       (p.role ? ` <span class="role-chip">${E(ROLE_LABELS[p.role] || p.role)}</span>` : "") +
+       (isPcsToKg(p) ? ' <span class="role-chip">Sell kg</span>' : ""),
      E(p.cat),
      f(p.cost),
      q(p.stock) + " " + E(p.u),
@@ -971,9 +1202,33 @@ const modal = () => `<div class="ov" ${action("click", (event, element) => {
    ed.cat,
  )}${sel(
    "eu",
-   "Unit",
+   "Stock unit",
    ["pcs", "kg", "L", "bundle"].map((c) => [c, c]),
    ed.u,
+   action("change", (_, input) => {
+     const sellEl = $("#esellu");
+     if (sellEl) sellEl.disabled = input.value !== "pcs";
+     if (sellEl && input.value !== "pcs") sellEl.value = "";
+   }),
+ )}${sel(
+   "esellu",
+   "Selling unit (POS)",
+   [["", "Same as stock unit"], ["kg", "Sell by kg (enter pcs count at POS)"]],
+   ed.u === "pcs" && ed.sellU === "kg" ? "kg" : "",
+   ed.u === "pcs" ? "" : "disabled",
+ )}${sel(
+   "erole",
+   "Processing role",
+   [
+     ["", "Normal product"],
+     ["unhusked", "Unhusked coconut (raw)"],
+     ["dehusked", "Dehusked coconut (unsorted)"],
+     ["husk", "Coconut husk"],
+     ["large", "Sorted – Large"],
+     ["small", "Sorted – Small"],
+     ["dc", "Sorted – DC"],
+   ],
+   ed.role || "",
  )}${inp("ei", "Emoji icon", "text", ed.ic)}
  ${inp("em", "Low stock alert at", "number", ed.min)}${inp("es", "Counted stock", "number", ed.stock)}</div>
  <div class="product-photo-editor">
@@ -1044,18 +1299,30 @@ async function saveP() {
   if (pendingProductPhoto?.product === ed) return;
   const n = V("en").trim();
   if (!n) return toast("Enter a product name");
+  const u = V("eu");
+  const sellU = u === "pcs" && V("esellu") === "kg" ? "kg" : undefined;
+  const role = V("erole") || undefined;
   Object.assign(ed, {
     n,
     cat: V("ec"),
-    u: V("eu"),
+    u,
     ic: V("ei") || "🥥",
     min: N("em"),
     stock: q(N("es")),
   });
+  if (sellU) ed.sellU = sellU;
+  else delete ed.sellU;
+  if (role) ed.role = role;
+  else delete ed.role;
   if (ed.min < 0 || ed.stock < 0) return toast("Check the stock quantities");
   const { nw, ...product } = ed;
   if (nw) S.p.push(product);
-  else Object.assign(P(ed.id), product);
+  else {
+    const existing = P(ed.id);
+    Object.assign(existing, product);
+    if (!sellU) delete existing.sellU;
+    if (!role) delete existing.role;
+  }
   if (await save()) {
     ed = null;
     draw();
@@ -1119,7 +1386,7 @@ function vPc() {
        E(u.n),
        q(u.q) + " " + E(u.u),
        f(u.c),
-       f(u.q * u.c),
+       f(roundMoney(u.q * u.c)),
        SU(u.sid) ? E(SU(u.sid).n) : "–",
        u.paid ? "Paid" : "Credit",
      ]),
@@ -1325,8 +1592,11 @@ function vAc() {
     cin = o.by.Cash + rin + dI,
     cout = pout + o.x + dO;
   const ee = o.expenses.sort((a, b) => b.ts - a.ts);
-  const wages = ee.filter((expense) => expense.cat === "Payroll")
-    .reduce((total, expense) => total + expense.amt, 0);
+  const wages = roundMoney(
+    ee.filter((expense) => expense.cat === "Payroll")
+      .reduce((total, expense) => total + expense.amt, 0),
+  );
+  const hkPaid = o.hkPaid || 0;
   return `<div class="card"><div class="row">${inp(
     "fa",
     "From",
@@ -1346,8 +1616,8 @@ function vAc() {
       draw();
     })}`,
   )}</div></div>
- <div class="grid">${st("Revenue", "Rs. " + f(o.r))}${st("Cost of goods sold", "Rs. " + f(o.c))}${st("Gross profit", "Rs. " + sg(o.g), cl(o.g))}${st("Wastage loss", "Rs. " + f(o.w))}${st("Other expenses", "Rs. " + f(o.x - wages))}${st("Staff wages paid", "Rs. " + f(wages))}${st("Other income", "Rs. " + f(o.oi))}${st("Net profit", "Rs. " + sg(o.net), cl(o.net))}</div>
- <div class="grid">${st("Cash book – money in", "Rs. " + f(cin))}${st("Cash book – money out", "Rs. " + f(cout))}${st("Net cash movement", "Rs. " + sg(cin - cout), cl(cin - cout))}${st("Sales on loan (not yet received)", "Rs. " + f(o.by.Loan))}</div>
+ <div class="grid">${st("Revenue", "Rs. " + f(o.r))}${st("Cost of goods sold", "Rs. " + f(o.c))}${st("Gross profit", "Rs. " + sg(o.g), cl(o.g))}${st("Wastage loss", "Rs. " + f(o.w))}${st("Other expenses", "Rs. " + f(roundMoney(o.x - wages)))}${st("Staff wages paid", "Rs. " + f(wages))}${hkPaid > 0 ? st("Husking paid (in Husk stock)", "Rs. " + f(hkPaid)) : ""}${st("Other income", "Rs. " + f(o.oi))}${st("Net profit", "Rs. " + sg(o.net), cl(o.net))}</div>
+ <div class="grid">${st("Cash book – money in", "Rs. " + f(cin))}${st("Cash book – money out", "Rs. " + f(roundMoney(cout + hkPaid)))}${st("Net cash movement", "Rs. " + sg(roundMoney(cin - cout - hkPaid)), cl(roundMoney(cin - cout - hkPaid)))}${st("Sales on loan (not yet received)", "Rs. " + f(o.by.Loan))}</div>
  ${accountingPayroll(AR.a, AR.b)}
  <div class="card"><h3>Expenses</h3><div class="row">${inp("xd", "Description")}${sel(
    "xc",
@@ -1423,7 +1693,15 @@ function vHr() {
  )}>${here ? "Present ✓" : "Mark present"}</button><button ${action(
    "click",
    () => {
-     return wz("hk", { sid: x.id, r: x.hr || 0 });
+     return wz("hk", {
+       sid: x.id,
+       r: x.hr || 0,
+       d: hrD,
+       fromStaff: 1,
+       rawPid: findRoleProduct("unhusked")?.id || "",
+       outPid: findRoleProduct("dehusked")?.id || "",
+       huskPid: findRoleProduct("husk")?.id || "",
+     });
    },
  )}>Husking</button>${staffPaymentButtons(x.id, b)}<button ${action("click", () => {
    return editSt(x.id);
@@ -1447,7 +1725,7 @@ function stmt(x) {
     .forEach((h) =>
       L.push({
         d: h.d,
-        t: `Husking ${q(h.n)} nuts × Rs. ${f(h.r)}`,
+        t: `Husking ${q(h.n)} nuts × Rs. ${f(h.r)}${h.huskCosted ? " (in husk cost)" : ""}`,
         a: h.amt,
         k: "Hk",
         id: h.id,
@@ -1485,9 +1763,72 @@ async function att(id) {
   draw();
 }
 async function delHk(id) {
-  S.hk = S.hk.filter((h) => h.id != id);
+  const h = S.hk.find((row) => row.id == id);
+  if (!h) return;
+  const raw = h.rawPid ? P(h.rawPid) : null;
+  const out = h.outPid ? P(h.outPid) : null;
+  const husk = h.huskPid ? P(h.huskPid) : null;
+  if (out && out.stock + 1e-9 < h.n) {
+    return toast(`Cannot undo: only ${q(out.stock)} ${out.u} left in ${out.n}`);
+  }
+  if (husk && husk.stock + 1e-9 < h.n) {
+    return toast(`Cannot undo: only ${q(husk.stock)} ${husk.u} left in ${husk.n}`);
+  }
+  if (raw) {
+    const rawTotal = raw.stock * raw.cost + h.n * (h.rawCost ?? raw.cost);
+    raw.stock = q(raw.stock + h.n);
+    if (raw.stock > 0) raw.cost = roundCost(rawTotal / raw.stock);
+  }
+  if (out) {
+    const rem = q(Math.max(0, out.stock - h.n));
+    const remVal = Math.max(0, out.stock * out.cost - h.n * (h.rawCost ?? out.cost));
+    out.stock = rem;
+    if (rem > 0) out.cost = roundCost(remVal / rem);
+  }
+  if (husk) {
+    const rem = q(Math.max(0, husk.stock - h.n));
+    const remVal = Math.max(0, husk.stock * husk.cost - h.n * (h.huskCosted ? h.r : 0));
+    husk.stock = rem;
+    if (rem > 0) husk.cost = roundCost(remVal / rem);
+  }
+  S.hk = S.hk.filter((row) => row.id != id);
   if (!(await save())) return;
   draw();
+  toast(raw || out || husk ? "Husking batch undone – stock restored" : "Husking entry removed");
+}
+async function delSr(id) {
+  const sr = (S.sr || []).find((row) => row.id == id);
+  if (!sr) return;
+  for (const entry of sr.outputs) {
+    const target = P(entry.pid);
+    if (target && target.stock + 1e-9 < entry.q) {
+      return toast(`Cannot undo: only ${q(target.stock)} ${target.u} left in ${target.n}`);
+    }
+  }
+  const src = P(sr.srcPid);
+  const wasteEntry = sr.waste > 0
+    ? S.w.find((w) => w.ts === sr.ts && w.pid === sr.srcPid && w.m === "Sorting batch")
+    : null;
+  const restoredValue =
+    sr.outputs.reduce((total, entry) => total + entry.q * (P(entry.pid)?.cost ?? 0), 0) +
+    (wasteEntry?.v ?? (src ? sr.waste * src.cost : 0));
+  for (const entry of sr.outputs) {
+    const target = P(entry.pid);
+    if (!target) continue;
+    target.stock = q(Math.max(0, target.stock - entry.q));
+  }
+  if (src) {
+    const nextStock = q(src.stock + sr.total);
+    if (nextStock > 0) {
+      src.cost = roundCost((src.stock * src.cost + restoredValue) / nextStock);
+    }
+    src.stock = nextStock;
+  }
+  if (wasteEntry) S.w = S.w.filter((w) => w !== wasteEntry);
+  S.sr = (S.sr || []).filter((row) => row.id != id);
+  if (!(await save())) return;
+  draw();
+  toast("Sorting batch undone – stock restored");
 }
 async function delWp(id) {
   S.wp = S.wp.filter((p) => p.id != id);
@@ -1732,7 +2073,7 @@ F.wa = {
       pid: p.id,
       n: p.n,
       q: d.q,
-      v: d.q * p.cost,
+      v: roundMoney(d.q * p.cost),
       r: d.r,
       m: "",
     });
@@ -1825,10 +2166,10 @@ F.pc = {
           ["Adding", q(d.q) + " " + E(p.u)],
           ["Stock after", q(p.stock + d.q) + " " + E(p.u)],
           ["Buying price", "Rs. " + f(d.c) + " each"],
-          ["Total", "Rs. " + f(d.q * d.c)],
+          ["Total", "Rs. " + f(roundMoney(d.q * d.c))],
           [
             "Average cost after",
-            "Rs. " + f((p.stock * p.cost + d.q * d.c) / (p.stock + d.q)),
+            "Rs. " + f(roundCost((p.stock * p.cost + d.q * d.c) / (p.stock + d.q))),
           ],
           ["Supplier", su ? E(su.n) : "None"],
           ["Payment", d.pd == "Paid" ? "Paid now" : "On credit"],
@@ -1838,7 +2179,7 @@ F.pc = {
   ],
   done: (d) => {
     const p = P(d.p);
-    p.cost = (p.stock * p.cost + d.q * d.c) / (p.stock + d.q);
+    p.cost = roundCost((p.stock * p.cost + d.q * d.c) / (p.stock + d.q));
     p.stock = q(p.stock + d.q);
     S.pu.unshift({
       id: uid(),
@@ -1923,14 +2264,37 @@ F.sa = {
   },
 };
 F.hk = {
-  t: "Husking",
-  c: "Add to earnings",
+  t: "Husking batch",
+  c: "Save husking batch",
   s: [
     {
-      q: () => "How many coconuts did " + E(x_().n) + " husk?",
-      h: () => fl("kn", "Number of coconuts", "n", 0),
+      q: () => "Who husked the coconuts?",
+      sk: (d) => Boolean(d.sid && d.fromStaff),
+      h: () =>
+        ch(
+          "sid",
+          S.st.map((w) => [w.id, w.n, `Rate: Rs. ${f(w.hr || 0)}/nut`]),
+        ),
       sv: (d) => {
-        d.n = N("kn");
+        if (!d.sid) return "Choose a worker";
+        if (!(d.r > 0)) d.r = S.st.find((w) => w.id === d.sid)?.hr || 0;
+      },
+    },
+    {
+      q: () => "How many coconuts did " + E(x_().n) + " husk?",
+      h: () =>
+        fl(
+          "kn",
+          "Number of coconuts",
+          "n",
+          0,
+          W.d.rawPid && P(W.d.rawPid)
+            ? `Unhusked stock (${P(W.d.rawPid).n}): ${q(P(W.d.rawPid).stock)} ${P(W.d.rawPid).u}`
+            : "",
+        ) + inp("kd", "Work date", "date", W.d.d || hrD),
+      sv: (d) => {
+        d.n = q(N("kn"));
+        d.d = V("kd") || hrD;
         return d.n > 0 ? 0 : "Enter the number of coconuts";
       },
     },
@@ -1942,7 +2306,9 @@ F.hk = {
           "Rs. per coconut",
           "r",
           0,
-          "The rate agreed with " + E(x_().n),
+          "Used for " +
+            E(x_().n) +
+            "’s earnings and as the cost per husk when husk stock is linked.",
         ),
       sv: (d) => {
         d.r = N("kr");
@@ -1950,31 +2316,290 @@ F.hk = {
       },
     },
     {
+      q: () => "Link stock updates (optional)",
+      h: () => {
+        const pcsItems = S.p.filter((p) => p.u === "pcs");
+        const opts = [["", "— Don't update —"], ...pcsItems.map((p) => [p.id, `${p.n} (${q(p.stock)} pcs)`])];
+        return `<div class="em" style="margin-top:0">When linked: unhusked stock goes down, dehusked stock goes up (carrying the raw nut cost), and husk stock goes up at Rs. ${f(W.d.r)}/husk (no double-counting in profit expenses).</div>
+          <div class="row">
+            ${sel("hkRaw", "Unhusked stock (−)", opts, W.d.rawPid || "")}
+            ${sel("hkOut", "Dehusked stock (+)", opts, W.d.outPid || "")}
+            ${sel("hkHusk", "Coconut husk stock (+)", opts, W.d.huskPid || "")}
+          </div>`;
+      },
+      sv: (d) => {
+        d.rawPid = V("hkRaw") || "";
+        d.outPid = V("hkOut") || "";
+        d.huskPid = V("hkHusk") || "";
+        if (d.rawPid && (d.rawPid === d.outPid || d.rawPid === d.huskPid))
+          return "Choose different products for raw, dehusked and husk";
+        if (d.outPid && d.outPid === d.huskPid)
+          return "Dehusked and husk stock must be different products";
+        if (d.rawPid) {
+          const raw = P(d.rawPid);
+          if (!raw || raw.stock + 1e-9 < d.n)
+            return `Only ${q(raw?.stock || 0)} pcs in ${raw?.n || "selected raw stock"}`;
+        }
+      },
+    },
+    {
       q: () => "Check and confirm",
-      h: () =>
-        rv([
+      h: () => {
+        const d = W.d,
+          raw = d.rawPid ? P(d.rawPid) : null,
+          out = d.outPid ? P(d.outPid) : null,
+          husk = d.huskPid ? P(d.huskPid) : null,
+          rawCost = raw ? raw.cost : 0,
+          earned = roundMoney(d.n * d.r);
+        return rv([
           ["Worker", E(x_().n)],
-          ["Date", hrD],
-          ["Coconuts", q(W.d.n)],
-          ["Rate", "Rs. " + f(W.d.r)],
-          ["Earns", "Rs. " + f(W.d.n * W.d.r)],
-        ]),
+          ["Date", E(d.d || hrD)],
+          ["Coconuts", q(d.n) + " pcs"],
+          ["Husking rate", "Rs. " + f(d.r) + " / nut"],
+          ["Worker earns", "Rs. " + f(earned)],
+          ...(raw
+            ? [[E(raw.n), `${q(raw.stock)} → ${q(raw.stock - d.n)} pcs`]]
+            : []),
+          ...(out
+            ? [
+                [
+                  E(out.n),
+                  `${q(out.stock)} → ${q(out.stock + d.n)} pcs${raw ? ` (raw cost Rs. ${f(rawCost)})` : ""}`,
+                ],
+              ]
+            : []),
+          ...(husk
+            ? [
+                [
+                  E(husk.n),
+                  `${q(husk.stock)} → ${q(husk.stock + d.n)} pcs (at Rs. ${f(d.r)}/husk)`,
+                ],
+              ]
+            : []),
+        ]);
+      },
     },
   ],
   done: (d) => {
-    const x = x_();
+    const x = x_(),
+      date = d.d || hrD,
+      earned = roundMoney(d.n * d.r),
+      raw = d.rawPid ? P(d.rawPid) : null,
+      out = d.outPid ? P(d.outPid) : null,
+      husk = d.huskPid ? P(d.huskPid) : null;
+    if (raw && raw.stock + 1e-9 < d.n) {
+      toast(`Only ${q(raw.stock)} pcs in ${raw.n}`);
+      return;
+    }
+    const rawCost = raw ? raw.cost : 0;
+    if (raw) raw.stock = q(raw.stock - d.n);
+    if (out) {
+      const nextStock = q(out.stock + d.n);
+      if (raw && nextStock > 0) {
+        out.cost = roundCost((out.stock * out.cost + d.n * rawCost) / nextStock);
+      }
+      out.stock = nextStock;
+    }
+    if (husk) {
+      const nextStock = q(husk.stock + d.n);
+      if (nextStock > 0) {
+        husk.cost = roundCost((husk.stock * husk.cost + d.n * d.r) / nextStock);
+      }
+      husk.stock = nextStock;
+    }
     S.hk.unshift({
       id: uid(),
       ts: Date.now(),
-      d: hrD,
+      d: date,
       sid: d.sid,
       n: d.n,
       r: d.r,
-      amt: d.n * d.r,
+      amt: earned,
+      ...(raw ? { rawPid: raw.id, rawCost } : {}),
+      ...(out ? { outPid: out.id } : {}),
+      ...(husk ? { huskPid: husk.id, huskCosted: true } : {}),
     });
-    return "Rs. " + f(d.n * d.r) + " added to " + x.n + "’s earnings";
+    return (
+      "Rs. " +
+      f(earned) +
+      " added to " +
+      x.n +
+      "’s earnings" +
+      (raw || out || husk ? " · stock updated" : "")
+    );
   },
 };
+F.sr = {
+  t: "Sort dehusked batch",
+  c: "Save sorting batch",
+  s: [
+    {
+      q: () => "Which stock are you sorting?",
+      h: () =>
+        ch(
+          "srcPid",
+          S.p
+            .filter((p) => p.u === "pcs")
+            .map((p) => [
+              p.id,
+              p.n,
+              `In stock: ${q(p.stock)} pcs · cost Rs. ${f(p.cost)}`,
+              th(p),
+            ]),
+        ),
+      sv: (d) => (d.srcPid ? 0 : "Choose the unsorted stock"),
+    },
+    {
+      q: () => "Enter sorted counts & rejects",
+      h: () => {
+        const src = P(W.d.srcPid);
+        const targets = S.p.filter(
+          (p) =>
+            p.id !== W.d.srcPid &&
+            p.u === "pcs" &&
+            (p.cat === "Coconuts" || ["large", "small", "dc"].includes(p.role)),
+        );
+        const fallbackTargets = targets.length
+          ? targets
+          : S.p.filter((p) => p.id !== W.d.srcPid && p.u === "pcs");
+        W.d._targets = fallbackTargets.map((p) => p.id);
+        return `<div class="em" style="margin-top:0">Available in <b>${E(src.n)}</b>: <b>${q(src.stock)} pcs</b> (avg cost Rs. ${f(src.cost)}/nut).</div>
+          <div class="row">
+            ${inp("srDate", "Date", "date", W.d.d || hrD)}
+            ${fallbackTargets
+              .map((p) =>
+                inp(
+                  "srOut_" + p.id,
+                  p.n + " (pcs)",
+                  "number",
+                  W.d.outputs?.[p.id] || "",
+                  action("input", () => updateSortPreview()),
+                ),
+              )
+              .join("")}
+            ${inp(
+              "srWaste",
+              "Spoiled / rejected (pcs)",
+              "number",
+              W.d.waste || "",
+              action("input", () => updateSortPreview()),
+            )}
+            ${sel(
+              "srReason",
+              "Reject reason",
+              ["Spoiled", "Damaged", "Cracked / rotten", "Other"].map((r) => [r, r]),
+              W.d.wasteReason || "Spoiled",
+            )}
+          </div>
+          <div class="pv" id="srPreview">Enter sorted counts</div>`;
+      },
+      sv: (d) => {
+        const src = P(d.srcPid);
+        d.d = V("srDate") || hrD;
+        d.outputs = {};
+        let sumOut = 0;
+        for (const pid of d._targets || []) {
+          const val = q(N("srOut_" + pid));
+          if (val < 0) return "Quantities cannot be negative";
+          if (val > 0) {
+            d.outputs[pid] = val;
+            sumOut = q(sumOut + val);
+          }
+        }
+        d.waste = q(N("srWaste"));
+        d.wasteReason = V("srReason") || "Spoiled";
+        if (d.waste < 0) return "Reject count cannot be negative";
+        d.total = q(sumOut + d.waste);
+        if (!(d.total > 0)) return "Enter at least one sorted or rejected count";
+        if (d.total > src.stock + 1e-9)
+          return `Total (${q(d.total)}) exceeds available stock (${q(src.stock)} pcs)`;
+      },
+    },
+    {
+      q: () => "Check and confirm",
+      h: () => {
+        const d = W.d,
+          src = P(d.srcPid),
+          outRows = Object.entries(d.outputs || {}).map(([pid, qty]) => {
+            const p = P(pid);
+            return [E(p.n), `${q(p.stock)} → ${q(p.stock + qty)} pcs (+${q(qty)})`];
+          });
+        return rv([
+          ["Date", E(d.d || hrD)],
+          ["From " + E(src.n), `${q(src.stock)} → ${q(src.stock - d.total)} pcs (−${q(d.total)})`],
+          ["Unit cost transferred", "Rs. " + f(src.cost) + " / nut"],
+          ...outRows,
+          ...(d.waste > 0
+            ? [
+                [
+                  "Wastage (" + E(d.wasteReason) + ")",
+                  `${q(d.waste)} pcs · loss Rs. ${f(roundMoney(d.waste * src.cost))}`,
+                ],
+              ]
+            : []),
+        ]);
+      },
+    },
+  ],
+  done: (d) => {
+    const src = P(d.srcPid);
+    if (!src || d.total > src.stock + 1e-9) {
+      toast("Check available source stock");
+      return;
+    }
+    const ts = Date.now(),
+      srcCost = src.cost,
+      outputs = Object.entries(d.outputs || {})
+        .filter(([, qty]) => qty > 0)
+        .map(([pid, qty]) => ({ pid, q: q(qty) }));
+    src.stock = q(src.stock - d.total);
+    for (const entry of outputs) {
+      const target = P(entry.pid);
+      if (!target) continue;
+      const nextStock = q(target.stock + entry.q);
+      if (nextStock > 0) {
+        target.cost = roundCost((target.stock * target.cost + entry.q * srcCost) / nextStock);
+      }
+      target.stock = nextStock;
+    }
+    if (d.waste > 0) {
+      S.w.unshift({
+        id: uid(),
+        ts,
+        pid: src.id,
+        n: src.n,
+        q: d.waste,
+        v: roundMoney(d.waste * srcCost),
+        r: d.wasteReason || "Spoiled",
+        m: "Sorting batch",
+      });
+    }
+    S.sr = S.sr || [];
+    S.sr.unshift({
+      id: uid(),
+      ts,
+      d: d.d || hrD,
+      srcPid: src.id,
+      total: d.total,
+      outputs,
+      waste: d.waste || 0,
+      ...(d.waste > 0 ? { wasteReason: d.wasteReason || "Spoiled" } : {}),
+    });
+    return `Sorted ${q(d.total)} pcs from ${src.n}`;
+  },
+};
+function updateSortPreview() {
+  const el = $("#srPreview");
+  const src = P(W?.d?.srcPid);
+  if (!el || !src) return;
+  let total = q(N("srWaste"));
+  for (const pid of W.d._targets || []) total = q(total + N("srOut_" + pid));
+  const over = total > src.stock + 1e-9;
+  el.className = "pv " + (over ? "l" : total > 0 ? "p" : "");
+  el.textContent = over
+    ? `⚠ Total ${q(total)} exceeds ${q(src.stock)} available`
+    : `Total accounted: ${q(total)} / ${q(src.stock)} pcs · Remaining: ${q(Math.max(0, src.stock - total))} pcs`;
+}
 F.pw = {
   t: "Pay wages",
   c: "Pay now",
@@ -2209,6 +2834,7 @@ const VW = {
   ov: vOv,
   pos: vPos,
   sl: vSl,
+  hk: vHk,
   inv: vInv,
   wa: vWa,
   pr: vPr,

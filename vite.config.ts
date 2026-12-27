@@ -61,5 +61,5 @@ export default defineConfig({
     },
   })],
   server: {host:'0.0.0.0',port:5173,proxy:{'/api':{target:'http://127.0.0.1:3001',changeOrigin:false}}},
-  build: {rollupOptions:{input:{shop:'index.html',coconut:'coconut.html',demo:'demo.html'}},outDir:'dist',sourcemap:false,chunkSizeWarningLimit:800},
+  build: {target:['es2020','chrome87','edge88','firefox88','safari14'],rollupOptions:{input:{shop:'index.html',coconut:'coconut.html',demo:'demo.html'}},outDir:'dist',sourcemap:false,chunkSizeWarningLimit:800},
 });

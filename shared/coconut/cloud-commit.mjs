@@ -1,5 +1,14 @@
 import {validateCoconutLedger} from './coconut-ledger.mjs';
 const clone = value => JSON.parse(JSON.stringify(value));
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const timeoutSignal = ms => {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  if (typeof AbortController === 'undefined') return undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('Request timed out')), ms);
+  controller.signal.addEventListener('abort', () => clearTimeout(timer), {once: true});
+  return controller.signal;
+};
 const money = value => Math.round(Number(value || 0) * 100) / 100;
 const list = value => Object.values(value || {}).filter(Boolean);
 const blocked = new Set(['__proto__','constructor','prototype']);
@@ -14,7 +23,8 @@ export function readPath(root,path){return pathParts(path).reduce((value,key)=>v
 export function writePath(root,path,value){
   const parts=pathParts(path);let node=root;
   for(const key of parts.slice(0,-1)){if(!node[key]||typeof node[key]!=='object')node[key]={};node=node[key];}
-  if(value===null)delete node[parts.at(-1)];else node[parts.at(-1)]=clone(value);
+  const last = parts[parts.length - 1];
+  if(value===null)delete node[last];else node[last]=clone(value);
 }
 function normalize(field,value){
   if(['stockBatches','paymentHistory','returnItems','creditRedemptions'].includes(field))return list(value);
@@ -28,7 +38,7 @@ function sameValue(a, b) {
   if (typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+  return keys.length === Object.keys(b).length && keys.every(key => hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
 function changeBatchStock(remote, before, after, priorCost, currentCost) {
@@ -107,14 +117,14 @@ export function applyCloudCommit(snapshot,command){
     }
     const changed=Object.keys(fields).some(field=>!sameValue(normalize(field,current[field]),normalize(field,fields[field])));
     if(!changed)continue;
-    if(guard.path.startsWith('items/')&&Object.hasOwn(fields,'stockBatches')){
-      if (Object.hasOwn(updates, guard.path + '/stockAdjustments') || !readPath(root, guard.path)) {
+    if(guard.path.startsWith('items/')&&hasOwn(fields,'stockBatches')){
+      if (hasOwn(updates, guard.path + '/stockAdjustments') || !readPath(root, guard.path)) {
         throw new CommitConflict('Stock changed on another device. Review the pending count or sale.');
       }
       updates[guard.path + '/stockBatches'] = changeBatchStock(current.stockBatches, fields.stockBatches, proposed.stockBatches, before.costPrice, current.costPrice);
       continue;
     }
-    if(guard.path.startsWith('loans/')&&Object.hasOwn(fields,'paidAmount')&&Object.hasOwn(fields,'paymentHistory')){
+    if(guard.path.startsWith('loans/')&&hasOwn(fields,'paidAmount')&&hasOwn(fields,'paymentHistory')){
       const increment=money(Number(proposed.paidAmount||0)-Number(fields.paidAmount||0));
       const paid=money(Number(current.paidAmount||0)+increment);
       const total=Number(current.totalAmount||current.total||0);
@@ -123,10 +133,10 @@ export function applyCloudCommit(snapshot,command){
       updates[guard.path+'/paidAmount']=paid;
       updates[guard.path+'/paymentHistory']=[...list(current.paymentHistory),...added];
       updates[guard.path+'/status']=paid>=total?'cleared':'active';
-      updates[guard.path+'/installments']=scheduleForPaid(current,paid,proposed.installments,before.installments,added.at(-1)?.date?.slice(0,10));
+      updates[guard.path+'/installments']=scheduleForPaid(current,paid,proposed.installments,before.installments,added[added.length-1]?.date?.slice(0,10));
       continue;
     }
-    if(guard.path.startsWith('sales/')&&Object.hasOwn(fields,'exchangeCreditRemaining')){
+    if(guard.path.startsWith('sales/')&&hasOwn(fields,'exchangeCreditRemaining')){
       const delta=money(Number(proposed.exchangeCreditRemaining)-Number(fields.exchangeCreditRemaining));
       const remaining=money(Number(current.exchangeCreditRemaining||0)+delta);
       if(delta>0||remaining<0)throw new CommitConflict('Exchange credit changed on another device. Review this bill.');
@@ -134,7 +144,7 @@ export function applyCloudCommit(snapshot,command){
       updates[guard.path+'/creditRedemptions']=[...list(current.creditRedemptions),...list(proposed.creditRedemptions).slice(list(before.creditRedemptions).length)];
       continue;
     }
-    if(guard.path.startsWith('sales/')&&Object.hasOwn(fields,'returnItems')){
+    if(guard.path.startsWith('sales/')&&hasOwn(fields,'returnItems')){
       const added=list(proposed.returnItems).slice(list(fields.returnItems).length);
       const all=[...list(current.returnItems),...added];
       const quantities=(current.items||[]).map(()=>0);
@@ -155,14 +165,14 @@ export function applyCloudCommit(snapshot,command){
 }
 export async function commitToFirebase(baseURL,command,request=fetch){
   for(let attempt=0;attempt<5;attempt++){
-    const read=await request(baseURL+'/.json',{headers:{'X-Firebase-ETag':'true'},signal:AbortSignal.timeout(12000)});
+    const read=await request(baseURL+'/.json',{headers:{'X-Firebase-ETag':'true'},signal:timeoutSignal(12000)});
     if(!read.ok){const error=new Error('The cloud database could not be read.');error.status=read.status;throw error;}
     const snapshot=await read.json();
     const planned=applyCloudCommit(snapshot,command);
     if(planned.replayed)return {ok:true,id:command.id,replayed:true};
     const etag=read.headers.get('etag');
     if(!etag)throw new Error('The cloud database did not return a transaction version.');
-    const write=await request(baseURL+'/.json',{method:'PUT',headers:{'Content-Type':'application/json','if-match':etag},body:JSON.stringify(planned.snapshot),signal:AbortSignal.timeout(12000)});
+    const write=await request(baseURL+'/.json',{method:'PUT',headers:{'Content-Type':'application/json','if-match':etag},body:JSON.stringify(planned.snapshot),signal:timeoutSignal(12000)});
     if(write.status===412)continue;
     if(!write.ok){const error=new Error('The cloud database could not save this transaction.');error.status=write.status;throw error;}
     await write.json();

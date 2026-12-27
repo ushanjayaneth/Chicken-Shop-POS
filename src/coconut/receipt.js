@@ -22,7 +22,7 @@ export function showCoconutReceipt(sale, customer, autoPrint, onPrintClosed) {
     const before = minor(runningSubtotal);
     runningSubtotal += item.pr * item.q;
     return {
-      name: item.n,
+      name: item.pcs ? `${item.n} (${item.pcs} pcs)` : item.n,
       quantity: item.q,
       saleUnit: item.u,
       lineTotal: minor(runningSubtotal) - before,
@@ -68,7 +68,10 @@ export function showCoconutReceipt(sale, customer, autoPrint, onPrintClosed) {
   status.textContent = "";
   dialog.classList.remove("receipt-returned");
   printFeedback = onPrintClosed;
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open && !dialog.hasAttribute("open")) {
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
   if (autoPrint) void print();
 }
 
@@ -110,7 +113,10 @@ dialog.addEventListener("keydown", (event) => {
 button.addEventListener("click", print);
 document
   .querySelector("#ccReceiptClose")
-  .addEventListener("click", () => dialog.close());
+  .addEventListener("click", () => {
+    if (typeof dialog.close === "function") dialog.close();
+    else dialog.removeAttribute("open");
+  });
 dialog.addEventListener("close", () => {
   if (dialog.open) return;
   printInProgress = false;

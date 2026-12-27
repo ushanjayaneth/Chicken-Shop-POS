@@ -1,3 +1,4 @@
+import { cloneData, randomId, timeoutSignal } from "../lib/browser-compat";
 import Dexie from "dexie";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource/noto-sans-sinhala/600.css";
@@ -71,9 +72,18 @@ function setStatus(state, message, pending = 0) {
   pendingExport.hidden = !pending;
 }
 
+function openModalDialog(dlg) {
+  if (!dlg) return;
+  if (typeof dlg.showModal === "function") {
+    if (!dlg.open) dlg.showModal();
+  } else {
+    dlg.setAttribute("open", "");
+  }
+}
+
 function showLogin(message) {
   gate.classList.toggle("reconnect", signedIn);
-  workspace.inert = signedIn;
+  if ("inert" in workspace) workspace.inert = signedIn;
   el("ccCancelLogin").hidden = !signedIn;
   form.hidden = false;
   gateStatus.textContent = message;
@@ -91,7 +101,7 @@ function setLoginError(message) {
 function hideLogin() {
   gate.hidden = true;
   form.hidden = true;
-  workspace.inert = false;
+  if ("inert" in workspace) workspace.inert = false;
 }
 
 async function cloud(action, body) {
@@ -103,7 +113,7 @@ async function cloud(action, body) {
     headers:
       body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(30000),
+    signal: timeoutSignal(30000),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok)
@@ -170,7 +180,7 @@ async function persistRetail(before, after) {
     const command = buildCoconutCommand(
       snapshot,
       operations,
-      crypto.randomUUID(),
+      randomId(),
     );
     const next = applyCoconutCommand(snapshot, command).snapshot;
     await put(demoMode ? {...state,snapshot:next,pending:[]} : {
@@ -380,7 +390,7 @@ async function boot() {
       const state = await transact(async () => {
         const saved = await load();
         if (saved?.snapshot) return saved;
-        const snapshot = structuredClone(publicSnapshot(coconutSnapshot({}, {
+        const snapshot = cloneData(publicSnapshot(coconutSnapshot({}, {
           shopName:"Mr. Chicken House · Demo", currency:"Rs.",
         })));
         for (const [index, product] of Object.values(snapshot.retail.p).entries()) {
@@ -466,9 +476,9 @@ function prepareAppUpdates(isOpening) {
   const openUpdateDialog = () => {
     if (getOfflineAccess().locked) return;
     updateOffered = true;
-    if (dialog.open) return;
+    if (dialog.open || dialog.hasAttribute("open")) return;
     showError("");
-    dialog.showModal();
+    openModalDialog(dialog);
   };
   const announce = (worker) => {
     buttons.forEach(button => { button.hidden = false; });
@@ -520,7 +530,7 @@ install.addEventListener("click", async () => {
   try {
     if ((await requestAppInstall()) !== "instructions") return;
     el("ccInstallInstructions").textContent = installInstructions();
-    el("ccInstallHelp").showModal();
+    openModalDialog(el("ccInstallHelp"));
   } finally {
     install.disabled = false;
   }

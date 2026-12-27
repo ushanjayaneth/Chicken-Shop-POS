@@ -1,3 +1,4 @@
+import {randomId, timeoutSignal} from './browser-compat';
 import {offlineAccessDuration} from '../../shared/offline-access';
 import {demoMode} from './demo-mode';
 
@@ -35,7 +36,14 @@ function readRecord(allowFirstUse: boolean): AccessRecord {
         return {deadline: value.deadline, lastSeen: value.lastSeen};
       }
     }
-  } catch { /* Unavailable or damaged storage needs a fresh server check. */ }
+  } catch {
+    // Private browsing or strict privacy policies can throw on localStorage;
+    // avoid locking out first boot in memory while background verification runs.
+    if (allowFirstUse) {
+      const now = Date.now();
+      return {deadline: now + offlineAccessDuration, lastSeen: now};
+    }
+  }
   return invalidRecord;
 }
 
@@ -74,10 +82,10 @@ export function offlineAccessAllowed(): boolean {
 async function checkEndpoint(origin: string, nonce: string): Promise<number> {
   const url = new URL('/api/offline-access', origin);
   url.searchParams.set('nonce', nonce);
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  const timeout = controller ? window.setTimeout(() => controller.abort(), 5000) : undefined;
   try {
-    const response = await fetch(url, {cache: 'no-store', credentials: 'omit', signal: controller.signal});
+    const response = await fetch(url, {cache: 'no-store', credentials: 'omit', ...(controller ? {signal: controller.signal} : {})});
     if (!response.ok) throw new Error('Verification endpoint unavailable');
     const {nonce: echoedNonce, checkedAt, expiresAt} = await response.json();
     if (echoedNonce !== nonce || !Number.isSafeInteger(checkedAt) || !Number.isSafeInteger(expiresAt) ||
@@ -86,7 +94,7 @@ async function checkEndpoint(origin: string, nonce: string): Promise<number> {
     }
     return expiresAt - checkedAt;
   } finally {
-    window.clearTimeout(timeout);
+    if (timeout !== undefined) window.clearTimeout(timeout);
   }
 }
 
@@ -99,7 +107,9 @@ export function verifyOfflineAccess(): Promise<boolean> {
   update({...state, checking: true});
   verification = (async () => {
     try {
-      const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+      const nonce = typeof globalThis.crypto?.getRandomValues === 'function'
+        ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+        : randomId().replace(/[^a-f0-9]/gi, '').padEnd(32, '0').slice(0, 32);
       const duration = await checkEndpoint(location.origin, nonce).catch(error => {
         if (location.origin === publicOrigin) throw error;
         return checkEndpoint(publicOrigin, nonce);

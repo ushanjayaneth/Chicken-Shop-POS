@@ -89,10 +89,10 @@ function Dialog({
       );
       if (event.shiftKey && document.activeElement === elements[0]) {
         event.preventDefault();
-        elements.at(-1)?.focus();
+        elements[elements.length - 1]?.focus();
       } else if (
         !event.shiftKey &&
-        document.activeElement === elements.at(-1)
+        document.activeElement === elements[elements.length - 1]
       ) {
         event.preventDefault();
         elements[0]?.focus();

@@ -101,7 +101,7 @@ export default function ProfitSummary({ data, from, to, animateOverview = false 
           {profitable ? <ArrowUpRight size={27} /> : <ArrowDownRight size={27} />}
           <div><span>Operating profit estimate · bill basis</span><ProfitAmount key={String(animateOverview)} value={report.operatingProfit} animate={animateOverview} /></div>
         </div>
-        <div className="profit-deductions"><span>Gross profit <b>{money(report.grossProfit)}</b></span><span>Cancelled stock cost <b>− {money(report.cancelledCost)}</b></span><span>Recorded wastage <b>? {money(report.wastageCost)}</b></span><span>Recorded operating expenses <b>− {money(report.operatingExpenses)}</b></span></div>
+        <div className="profit-deductions"><span>Gross profit <b>{money(report.grossProfit)}</b></span><span>Cancelled stock cost <b>− {money(report.cancelledCost)}</b></span><span>Recorded wastage <b>− {money(report.wastageCost)}</b></span><span>Recorded operating expenses <b>− {money(report.operatingExpenses)}</b></span></div>
       </div>
       {report.profitWithdrawals > 0 && <div className="profit-metrics" aria-label="Profit withdrawals">
         <div><span>Profit withdrawals</span><strong>{money(report.profitWithdrawals)}</strong></div>

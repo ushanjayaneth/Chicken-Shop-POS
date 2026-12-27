@@ -1,3 +1,4 @@
+import {timeoutSignal} from './browser-compat';
 import {isDeviceWorkspace} from './workspace-mode';
 import {sharedCloudSource,sharedCloudApi} from './cloud-shared';
 import {adminAccess,cashierSnapshot,requireAdmin} from './admin-access';
@@ -29,7 +30,7 @@ export async function hubApi<T>(path:string,body?:unknown,method?:string):Promis
   const url = path.startsWith('/api/') ? path : `/api${path.startsWith('/') ? '' : '/'}${path}`;
   let response: Response;
   try {
-    response = await fetch(url, {method:method ?? (body === undefined ? 'GET':'POST'),credentials:'same-origin',headers:body===undefined?undefined:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+    response = await fetch(url, {method:method ?? (body === undefined ? 'GET':'POST'),credentials:'same-origin',headers:body===undefined?undefined:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:timeoutSignal(15000)});
   } catch { throw new ApiError('The branch hub is unavailable. Your draft is saved on this device.'); }
   if (response.status === 404 && !response.headers.get('content-type')?.includes('application/json')) {
     throw new ApiError('The POS backend is not connected to this website. Connect the branch hub to enable sign-in.', 404);

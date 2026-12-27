@@ -1,4 +1,5 @@
 import {photoCatalogs, type CatalogPhotoCredit} from '../../shared/product-photo-catalog';
+import {timeoutSignal} from '../lib/browser-compat';
 import {useEffect, useState, type ImgHTMLAttributes} from 'react';
 import {base64ToBytes, mediaIdFromReference, type MediaRecord} from '../../shared/media';
 import {localDb} from '../lib/local/db';
@@ -30,7 +31,7 @@ async function photoSource(id: string, sourceId: string | null, retry = false): 
       if (!record && replica && sourceId && navigator.onLine !== false) {
         if ((retryAfter.get(key) ?? 0) > Date.now()) return null;
         let response: {media: MediaRecord};
-        try {response = await cloudRequest<{media: MediaRecord}>(`media&sourceId=${encodeURIComponent(sourceId)}&id=${encodeURIComponent(id)}`, undefined, {signal: AbortSignal.timeout(8000)});}
+        try {response = await cloudRequest<{media: MediaRecord}>(`media&sourceId=${encodeURIComponent(sourceId)}&id=${encodeURIComponent(id)}`, undefined, {signal: timeoutSignal(8000)});}
         catch (error) {retryAfter.set(key, Date.now() + 15000);throw error;}
         retryAfter.delete(key);
         await replica.cacheMedia(response.media);

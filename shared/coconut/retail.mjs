@@ -1,5 +1,15 @@
 import { z } from "zod";
 
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const clone = (value) =>
+  typeof globalThis.structuredClone === "function"
+    ? globalThis.structuredClone(value)
+    : JSON.parse(JSON.stringify(value));
+export const roundMoney = (value) =>
+  Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+export const roundQuantity = (value) =>
+  Math.round((Number(value || 0) + Number.EPSILON) * 1000) / 1000;
+
 const categories = [
   "Coconuts",
   "Shells & Husk",
@@ -29,6 +39,7 @@ const optionalId = id.or(z.literal(""));
 const pay = z.enum(["Cash", "Loan"]);
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000);
 const units = z.enum(["pcs", "kg", "L", "bundle"]);
+const productRoles = z.enum(["unhusked", "dehusked", "husk", "large", "small", "dc"]);
 const productPhoto = z
   .string()
   .max(100000)
@@ -37,13 +48,20 @@ const productPhoto = z
   );
 const row = (shape) => z.strictObject({ id, ...shape });
 const entry = (shape) => row({ ts: timestamp, ...shape });
-const cartLine = z.strictObject({ pid: id, q: positive, pr: number });
+const cartLine = z.strictObject({
+  pid: id,
+  q: positive,
+  pr: number,
+  pcs: positive.optional(),
+});
 const billLine = cartLine.extend({ n: nonempty, u: units, cost: number });
 const schemas = {
   p: row({
     n: nonempty,
     cat: z.enum(categories),
     u: units,
+    sellU: units.optional(),
+    role: productRoles.optional(),
     ic: text,
     pr: number,
     wp: number,
@@ -65,7 +83,7 @@ const schemas = {
   }).refine(
     (bill) =>
       bill.disc <=
-        bill.items.reduce((sum, item) => sum + item.q * item.pr, 0) &&
+        bill.items.reduce((sum, item) => sum + roundMoney(item.q * item.pr), 0) + 1e-6 &&
       (bill.pay !== "Loan" || bill.cid !== ""),
   ),
   pu: entry({
@@ -97,7 +115,27 @@ const schemas = {
     note: z.string().trim().max(500).optional(),
   }),
   oi: entry({ d: nonempty, amt: positive }),
-  hk: entry({ d: date, sid: id, n: positive, r: positive, amt: positive }),
+  hk: entry({
+    d: date,
+    sid: id,
+    n: positive,
+    r: positive,
+    amt: positive,
+    rawPid: optionalId.optional(),
+    outPid: optionalId.optional(),
+    huskPid: optionalId.optional(),
+    rawCost: number.optional(),
+    huskCosted: z.boolean().optional(),
+  }),
+  sr: entry({
+    d: date,
+    srcPid: id,
+    total: positive,
+    outputs: z.array(z.strictObject({ pid: id, q: positive })).max(20),
+    waste: number,
+    wasteReason: text.optional(),
+    note: text.optional(),
+  }),
   wp: entry({ d: date, sid: id, amt: positive, kind: z.enum(["advance", "settlement"]).optional() }),
   at: z.strictObject({ d: date, sid: id, w: number }),
 };
@@ -129,7 +167,7 @@ const defaults = Object.fromEntries(
 export const retailPath = (parts, validId) =>
   parts.length === 3 &&
   parts[0] === "retail" &&
-  ((Object.hasOwn(schemas, parts[1]) && validId(parts[2])) ||
+  ((hasOwn(schemas, parts[1]) && validId(parts[2])) ||
     (parts[1] === "meta" && parts[2] === "no"));
 
 export function retailValue([, collection, key], value) {
@@ -165,14 +203,22 @@ export function retailView(snapshot) {
   for (const { d, sid, w } of Object.values(retail.at ?? {})) {
     (state.at[d] ??= {})[sid] = { w };
   }
-  return structuredClone(state);
+  return clone(state);
 }
 
 export function retailSaleTotals(sale) {
-  const revenue =
-    sale.items.reduce((sum, item) => sum + item.q * item.pr, 0) - sale.disc;
-  const cost = sale.items.reduce((sum, item) => sum + item.q * item.cost, 0);
-  return { r: revenue, c: cost, p: revenue - cost };
+  const gross = sale.items.reduce(
+    (sum, item) => sum + roundMoney(item.q * item.pr),
+    0,
+  );
+  const revenue = roundMoney(gross - sale.disc);
+  const cost = roundMoney(
+    sale.items.reduce(
+      (sum, item) => sum + roundMoney((item.pcs ?? item.q) * item.cost),
+      0,
+    ),
+  );
+  return { r: revenue, c: cost, p: roundMoney(revenue - cost) };
 }
 
 export function retailWageBalance(state, workerId, asOf, from) {
@@ -193,29 +239,107 @@ export function retailWageBalance(state, workerId, asOf, from) {
   return { earned: earnedMinor / 100, paid: paidMinor / 100, balance: (earnedMinor - paidMinor) / 100 };
 }
 
+function splitWorkerPayments(state) {
+  const expensesById = new Map(state.ex.map((expense) => [expense.id, expense]));
+  const staffById = new Map(state.st.map((person) => [person.id, person]));
+  const operatingEarnedByStaff = new Map();
+  const huskingEarnedByStaff = new Map();
+  for (const workers of Object.values(state.at ?? {})) {
+    for (const [sid, entry] of Object.entries(workers ?? {})) {
+      if (entry?.w) {
+        operatingEarnedByStaff.set(
+          sid,
+          roundMoney((operatingEarnedByStaff.get(sid) ?? 0) + entry.w),
+        );
+      }
+    }
+  }
+  for (const record of state.hk ?? []) {
+    const target = record.huskCosted ? huskingEarnedByStaff : operatingEarnedByStaff;
+    target.set(record.sid, roundMoney((target.get(record.sid) ?? 0) + record.amt));
+  }
+  const paymentsByStaff = new Map();
+  for (const payment of state.wp ?? []) {
+    const list = paymentsByStaff.get(payment.sid) ?? [];
+    list.push(payment);
+    paymentsByStaff.set(payment.sid, list);
+  }
+  const operating = [];
+  const husking = [];
+  for (const [sid, payments] of paymentsByStaff) {
+    const person = staffById.get(sid);
+    const name = person?.n ?? sid;
+    let remainingOperating = operatingEarnedByStaff.get(sid) ?? 0;
+    const huskEarned = huskingEarnedByStaff.get(sid) ?? 0;
+    const huskerOnly =
+      Boolean(person && (person.dw ?? 0) === 0 && (person.hr ?? 0) > 0) ||
+      (huskEarned > 0 && remainingOperating === 0);
+    const sorted = [...payments].sort(
+      (a, b) => (a.ts ?? 0) - (b.ts ?? 0) || (a.d < b.d ? -1 : a.d > b.d ? 1 : 0),
+    );
+    for (const payment of sorted) {
+      const label =
+        payment.kind === "advance"
+          ? expensesById.get(payment.id)?.d.replace(/^Wages – /, "Advance – ") ??
+            `Advance – ${name}`
+          : expensesById.get(payment.id)?.d ?? `Wages – ${name}`;
+      let opAmt = 0;
+      let hkAmt = 0;
+      if (!huskerOnly && huskEarned === 0) {
+        opAmt = payment.amt;
+      } else if (remainingOperating > 0) {
+        opAmt = Math.min(payment.amt, remainingOperating);
+        remainingOperating = roundMoney(remainingOperating - opAmt);
+        hkAmt = roundMoney(payment.amt - opAmt);
+      } else {
+        hkAmt = payment.amt;
+      }
+      if (opAmt > 0) {
+        operating.push({
+          id: payment.id,
+          ts: payment.ts,
+          payrollDate: payment.d,
+          d: label,
+          cat: "Payroll",
+          amt: opAmt,
+          staffPayment: true,
+        });
+      }
+      if (hkAmt > 0) {
+        husking.push({
+          id: payment.id,
+          ts: payment.ts,
+          payrollDate: payment.d,
+          d: label,
+          cat: "Husking wages (in Husk stock)",
+          amt: hkAmt,
+          staffPayment: true,
+          huskingSettlement: true,
+        });
+      }
+    }
+  }
+  const byNewest = (a, b) => (b.ts ?? 0) - (a.ts ?? 0);
+  return { operating: operating.sort(byNewest), husking: husking.sort(byNewest) };
+}
+
+export function retailHuskingPayments(state) {
+  return splitWorkerPayments(state).husking;
+}
+
 export function retailExpenses(state) {
-  const paymentIds = new Set(state.wp.map(payment => payment.id));
-  const expensesById = new Map(state.ex.map(expense => [expense.id, expense]));
-  const staffById = new Map(state.st.map(person => [person.id, person.n]));
+  const paymentIds = new Set(state.wp.map((payment) => payment.id));
+  const { operating } = splitWorkerPayments(state);
   return [
-    ...state.ex.filter(expense => !paymentIds.has(expense.id)),
-    ...state.wp.map(payment => ({
-      id: payment.id,
-      ts: payment.ts,
-      payrollDate: payment.d,
-      d: payment.kind === "advance"
-        ? expensesById.get(payment.id)?.d.replace(/^Wages – /, "Advance – ") ?? `Advance – ${staffById.get(payment.sid) ?? payment.sid}`
-        : expensesById.get(payment.id)?.d ?? `Wages – ${staffById.get(payment.sid) ?? payment.sid}`,
-      cat: "Payroll",
-      amt: payment.amt,
-      staffPayment: true,
-    })),
+    ...state.ex.filter((expense) => !paymentIds.has(expense.id)),
+    ...operating,
   ];
 }
 
 export function retailDrawer(state) {
   const sum = (rows, amount) =>
     rows.reduce((total, row) => total + amount(row), 0);
+  const paymentIds = new Set(state.wp.map((payment) => payment.id));
   const cashSales = sum(state.s, (sale) =>
     sale.pay === "Cash" && !sale.ret ? retailSaleTotals(sale).r : 0,
   );
@@ -224,29 +348,35 @@ export function retailDrawer(state) {
     movement.t === "in" ? movement.amt : 0,
   );
   const purchases = sum(state.pu, (purchase) =>
-    purchase.paid ? purchase.q * purchase.c : 0,
+    purchase.paid ? roundMoney(purchase.q * purchase.c) : 0,
   );
   const supplierPayments = sum(state.sp, (payment) => payment.a);
-  const expenses = sum(retailExpenses(state), (expense) => expense.amt);
+  const otherExpenses = sum(
+    state.ex.filter((expense) => !paymentIds.has(expense.id)),
+    (expense) => expense.amt,
+  );
+  const wagesPaid = sum(state.wp, (payment) => payment.amt);
+  const expenses = roundMoney(otherExpenses + wagesPaid);
   const cashWithdrawals = sum(state.dr, (movement) =>
     movement.t === "out" && movement.eff === "cash" ? movement.amt : 0,
   );
   return {
-    cs: cashSales,
-    rp: repayments,
-    di: deposits,
-    pu: purchases,
-    sp: supplierPayments,
+    cs: roundMoney(cashSales),
+    rp: roundMoney(repayments),
+    di: roundMoney(deposits),
+    pu: roundMoney(purchases),
+    sp: roundMoney(supplierPayments),
     ex: expenses,
-    dc: cashWithdrawals,
-    bal:
+    dc: roundMoney(cashWithdrawals),
+    bal: roundMoney(
       cashSales +
-      repayments +
-      deposits -
-      purchases -
-      supplierPayments -
-      expenses -
-      cashWithdrawals,
+        repayments +
+        deposits -
+        purchases -
+        supplierPayments -
+        expenses -
+        cashWithdrawals,
+    ),
   };
 }
 

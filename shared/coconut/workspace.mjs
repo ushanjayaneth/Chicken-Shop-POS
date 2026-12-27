@@ -1,6 +1,9 @@
 import {applyCloudCommit, readPath, writePath, CommitConflict} from './cloud-commit.mjs';
 import {retailDrawer, retailPath, retailValue, retailView, retailWageBalance, withRetailDefaults} from './retail.mjs';
 
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const clone = value => typeof globalThis.structuredClone === 'function' ? globalThis.structuredClone(value) : JSON.parse(JSON.stringify(value));
+
 export const ledgerCollections = [
   'coconut_purchases', 'coconut_husking', 'coconut_gradings', 'coconut_copra',
   'coconut_oil', 'coconut_sales', 'coconut_workers', 'coconut_worker_payments',
@@ -56,11 +59,11 @@ export function validateCommand(command) {
     const parts = path.split('/');
     if (retailPath(parts, validId)) {
       const before = command.expected[path];
-      if (!Object.hasOwn(command.expected, path) || !retailValue(parts, value)
+      if (!hasOwn(command.expected, path) || !retailValue(parts, value)
           || (before !== null && !retailValue(parts, before))) throw new Error('Invalid coconut retail record.');
       continue;
     }
-    if (!validPath(path) || !Object.hasOwn(command.expected, path) || !safeValue(command.expected[path]) || !safeValue(value)) {
+    if (!validPath(path) || !hasOwn(command.expected, path) || !safeValue(command.expected[path]) || !safeValue(value)) {
       throw new Error('Invalid coconut record path or value.');
     }
     if (path.startsWith('settings/')) {
@@ -74,13 +77,13 @@ function equal(left, right) {
   if (left === right) return true;
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right,key) && equal(left[key], right[key]));
+  return keys.length === Object.keys(right).length && keys.every(key => hasOwn(right,key) && equal(left[key], right[key]));
 }
 
 export function applyCoconutCommand(snapshot, command) {
   validateCommand(command);
   if (Object.keys(command.updates).some(path => path.startsWith('retail/'))) snapshot = withRetailDefaults(snapshot);
-  if (!Object.hasOwn(snapshot._pos_commits ?? {}, command.id)) {
+  if (!hasOwn(snapshot._pos_commits ?? {}, command.id)) {
     for (const [path, before] of Object.entries(command.expected)) {
       if (!equal(readPath(snapshot, path), before)) throw new CommitConflict('A coconut record changed on another device. The pending entry is still saved here.');
     }
@@ -118,12 +121,12 @@ function validateDrawerCash(snapshot, command) {
 
 export function buildCoconutCommand(snapshot, operations, id) {
   if (operations.some(operation => operation.path.startsWith('retail/'))) snapshot = withRetailDefaults(snapshot);
-  const draft = structuredClone(snapshot), updates = {}, expected = {};
+  const draft = clone(snapshot), updates = {}, expected = {};
   for (const operation of operations) {
     const {path, type, data} = operation;
     if (!validPath(path)) throw new Error('Invalid coconut record.');
     const prior = readPath(draft, path);
-    if (!Object.hasOwn(expected, path)) expected[path] = readPath(snapshot, path);
+    if (!hasOwn(expected, path)) expected[path] = readPath(snapshot, path);
     const value = type === 'del' ? null : type === 'patch' ? {...prior, ...data} : data;
     updates[path] = value;
     writePath(draft, path, value);

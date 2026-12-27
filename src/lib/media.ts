@@ -1,3 +1,4 @@
+import {randomId, timeoutSignal} from './browser-compat';
 import type {CatalogPhotoCredit} from '../../shared/product-photo-catalog';
 import {MAX_MEDIA_BYTES, assertMediaPayload, imageDimensions, type MediaInput, type MediaResponse, type ProductImageMime} from '../../shared/media';
 import {api} from './api';
@@ -50,7 +51,7 @@ async function preparePhoto(file: File, catalogCredit?: CatalogPhotoCredit): Pro
       draw(); photo = await canvasBlob(canvas, 0.7);
     }
     if (photo.size > uploadTargetBytes) throw new Error('The photo could not be compressed for cloud storage. Choose a smaller image.');
-    const payload = {id: `media-${crypto.randomUUID()}`, mime: 'image/jpeg' as const, data: await fileBase64(photo), byteLength: photo.size, width: canvas.width, height: canvas.height, ...(catalogCredit ? {catalogCredit} : {})};
+    const payload = {id: randomId('media'), mime: 'image/jpeg' as const, data: await fileBase64(photo), byteLength: photo.size, width: canvas.width, height: canvas.height, ...(catalogCredit ? {catalogCredit} : {})};
     assertMediaPayload(payload);
     return {...payload, commandId: commandId()};
   } finally {
@@ -92,7 +93,7 @@ export function syncLocalProductPhotos(options: {explicit?: boolean} = {}): Prom
     if (offline() || !options.explicit && (document.visibilityState === 'hidden' || Date.now() < retryAfter)) return {connected: false, uploaded, pending};
     let connected = false;
     try {
-      const session = await fetch('/api/session', {credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(4000)});
+      const session = await fetch('/api/session', {credentials: 'same-origin', cache: 'no-store', signal: timeoutSignal(4000)});
       if (!session.ok || !session.headers.get('content-type')?.includes('application/json')) {retryAfter = Date.now() + 4000; return {connected, uploaded, pending};}
       const result = await session.json() as {user?: {role?: string}};
       if (!result.user || !['owner', 'manager'].includes(result.user.role ?? '')) {retryAfter = Date.now() + 4000; return {connected, uploaded, pending};}
@@ -102,7 +103,7 @@ export function syncLocalProductPhotos(options: {explicit?: boolean} = {}): Prom
         const record = (await localDb.records.get(['media', id]))?.value as MediaRecord | undefined;
         if (!record) continue;
         const photo = assertMediaPayload(record);
-        const response = await fetch('/api/media', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...photo, commandId: `photo-upload-${photo.id}`}), signal: AbortSignal.timeout(4000)});
+        const response = await fetch('/api/media', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...photo, commandId: `photo-upload-${photo.id}`}), signal: timeoutSignal(4000)});
         if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('The photo backend did not acknowledge this upload. Photos remain on this device.');
         const saved = await response.json() as MediaResponse;
         if (saved.ok !== true || saved.media?.id !== photo.id || saved.media.byteLength !== photo.byteLength || saved.media.mime !== photo.mime || saved.reference !== `/api/media/${photo.id}`) throw new Error('The photo upload acknowledgement did not match. Photos remain on this device.');

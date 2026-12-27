@@ -1,3 +1,4 @@
+import {timeoutSignal} from './lib/browser-compat';
 import {chickenShop} from '../shared/chicken-shop';
 import {useNavigationFeedback} from "./lib/navigation-feedback";
 import {installUiSounds, play} from "./lib/sound";
@@ -1055,7 +1056,7 @@ function CloudPOSEntry({source}:{source?:string}){
       if(navigator.onLine===false){if(!await cached())throw new Error('Connect this device to the internet, sign in with your PIN and wait for Offline ready.');return;}
       if(remembered&&uiStorage.getItem(`retail-cloud-lock:${remembered}`)==='1'){if(active)setAuthenticated(false);return;}
       try{
-        const value=remembered?{authenticated:Boolean((await cloudRuntimeApi<{user:User|null}>(remembered,'/session')).user)}:await cloudRequest<{authenticated:boolean}>('pos-session',undefined,{signal:AbortSignal.timeout(8000)});
+        const value=remembered?{authenticated:Boolean((await cloudRuntimeApi<{user:User|null}>(remembered,'/session')).user)}:await cloudRequest<{authenticated:boolean}>('pos-session',undefined,{signal:timeoutSignal(8000)});
         if(active)setAuthenticated(value.authenticated&&(!remembered||await hasOfflinePIN(remembered)));
       }catch(error){const status=(error as {status?:number}).status;if((!status||status>=500)&&await cached())return;throw error;}
     })().catch(error=>{if(active)setError((error as Error).message);});
@@ -1087,7 +1088,7 @@ function CloudPOSEntry({source}:{source?:string}){
       if(source) setAuthenticated(true); else openSharedCloudWorkspace(remembered);
       return;
     }
-    try{await cloudRequest('pos-login',{pin},remembered?{signal:AbortSignal.timeout(2000)}:{});}
+    try{await cloudRequest('pos-login',{pin},remembered?{signal:timeoutSignal(2000)}:{});}
     catch(error){
       const status=(error as {status?:number}).status;
       if(remembered&&(!status||status>=500)&&await hasOfflinePIN(remembered)){

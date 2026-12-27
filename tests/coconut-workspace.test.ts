@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {applyCoconutCommand, buildCoconutCommand, coconutSnapshot, publicSnapshot} from '../shared/coconut/workspace.mjs';
-import {retailDrawer, retailExpenses, retailView, retailWageBalance} from '../shared/coconut/retail.mjs';
+import {retailDrawer, retailExpenses, retailHuskingPayments, retailSaleTotals, retailView, retailWageBalance} from '../shared/coconut/retail.mjs';
 import {createCoconutHandler} from '../server/coconut.js';
 import {createMonitorHandler} from '../server/monitor/handler.js';
 import {MemoryMonitorStore} from '../server/monitor/store.js';
@@ -200,4 +200,72 @@ test('shop and Coconut sessions do not grant access to the other workspace', asy
   assert.equal((await wrongSession.json()).authenticated,false);
   assert.equal((await coconut(new Request('https://shop.test/api/coconut?action=snapshot',{headers:{cookie:cookie(shopLogin)}}))).status,401);
   assert.equal((await coconut(new Request('https://shop.test/api/coconut?action=snapshot',{headers:{cookie:cookie(coconutLogin)}}))).status,409);
+});
+
+test('husking batches costed into Husk stock do not double-count wages in operating expenses', () => {
+  const state = retailView({retail:{
+    st:{husker:{id:'husker', n:'Kamal', r:'Husker', dw:0, hr:5}},
+    hk:{
+      batch1:{id:'batch1', ts:1, d:'2026-12-20', sid:'husker', n:500, r:5, amt:2500, rawPid:'raw', outPid:'deh', huskPid:'husk', rawCost:100, huskCosted:true},
+    },
+    wp:{
+      adv:{id:'adv', ts:2, d:'2026-12-20', sid:'husker', amt:200, kind:'advance'},
+      settle:{id:'settle', ts:3, d:'2026-12-21', sid:'husker', amt:2300, kind:'settlement'},
+    },
+    ex:{
+      adv:{id:'adv', ts:2, d:'Advance – Kamal', cat:'Payroll', amt:200},
+      settle:{id:'settle', ts:3, d:'Wages – Kamal', cat:'Payroll', amt:2300},
+    },
+    dr:{float:{id:'float', ts:1, t:'in', amt:5000, eff:'cash', r:'Float'}},
+  }});
+  assert.deepEqual(retailWageBalance(state, 'husker'), {earned:2500, paid:2500, balance:0});
+  assert.equal(retailExpenses(state).length, 0);
+  assert.equal(retailHuskingPayments(state).reduce((sum, p) => sum + p.amt, 0), 2500);
+  assert.equal(retailDrawer(state).bal, 2500);
+});
+
+test('mixed daily-wage and husking worker splits wage payments without double-counting husking', () => {
+  const state = retailView({retail:{
+    st:{worker:{id:'worker', n:'Nimal', r:'Mixed', dw:500, hr:5}},
+    at:{'2026-12-20_worker':{d:'2026-12-20', sid:'worker', w:500}},
+    hk:{b1:{id:'b1', ts:1, d:'2026-12-20', sid:'worker', n:100, r:5, amt:500, huskPid:'husk', huskCosted:true}},
+    wp:{p1:{id:'p1', ts:2, d:'2026-12-20', sid:'worker', amt:800, kind:'settlement'}},
+    ex:{p1:{id:'p1', ts:2, d:'Wages – Nimal', cat:'Payroll', amt:800}},
+    dr:{float:{id:'float', ts:1, t:'in', amt:2000, eff:'cash', r:'Float'}},
+  }});
+  assert.equal(retailExpenses(state).reduce((sum, e) => sum + e.amt, 0), 500);
+  assert.equal(retailHuskingPayments(state).reduce((sum, e) => sum + e.amt, 0), 500 - 200);
+  assert.equal(retailDrawer(state).bal, 1200);
+});
+
+test('DC coconut pcs-to-kg sale calculates revenue from kg and cost from pcs', () => {
+  const totals = retailSaleTotals({
+    disc: 100,
+    items: [{pid:'dc', n:'DC Coconut', u:'kg', q:12.5, pr:400, cost:110, pcs:20}],
+  });
+  assert.deepEqual(totals, {r: 4900, c: 2200, p: 2700});
+});
+
+test('Coconut sorting batch records validate and persist through cloud command', () => {
+  const fresh = {...coconutSnapshot({}, {}), retail:{
+    catalogInitialized:true,
+    p:{
+      deh:{id:'deh', n:'Dehusked', cat:'Coconuts', u:'pcs', ic:'🥥', pr:0, wp:0, cost:100, min:0, stock:50, img:'', role:'dehusked'},
+      lg:{id:'lg', n:'Large', cat:'Coconuts', u:'pcs', ic:'🥥', pr:0, wp:0, cost:0, min:0, stock:0, img:'', role:'large'},
+      dc:{id:'dc', n:'DC Coconut', cat:'Coconuts', u:'pcs', sellU:'kg', ic:'🥥', pr:0, wp:0, cost:0, min:0, stock:0, img:'', role:'dc'},
+    },
+    meta:{no:0},
+  }};
+  const command = buildCoconutCommand(fresh, [
+    {path:'retail/p/deh', type:'patch', data:{stock:0}},
+    {path:'retail/p/lg', type:'patch', data:{stock:30, cost:100}},
+    {path:'retail/p/dc', type:'patch', data:{stock:18, cost:100}},
+    {path:'retail/w/sort-waste-1', type:'set', data:{id:'sort-waste-1', ts:1000, pid:'deh', n:'Dehusked', q:2, v:200, r:'Spoiled', m:'Sorting batch'}},
+    {path:'retail/sr/sort-batch-1', type:'set', data:{id:'sort-batch-1', ts:1000, d:'2026-12-20', srcPid:'deh', total:50, outputs:[{pid:'lg', q:30}, {pid:'dc', q:18}], waste:2, wasteReason:'Spoiled'}},
+  ], 'sort-commit-1');
+  const next = applyCoconutCommand(fresh, command).snapshot;
+  const view = retailView(publicSnapshot(next));
+  assert.equal(view.sr.length, 1);
+  assert.equal(view.p.find(p => p.id === 'dc')?.sellU, 'kg');
+  assert.equal(view.w[0].v, 200);
 });

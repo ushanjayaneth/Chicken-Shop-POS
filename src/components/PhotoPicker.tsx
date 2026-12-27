@@ -1,3 +1,4 @@
+import {anySignal, timeoutSignal} from '../lib/browser-compat';
 import {lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState, type Ref} from 'react';
 import {Camera, ImagePlus, Link, Search, Upload, X} from 'lucide-react';
 import {isLegacyInlineProductPhoto, isProductImageReference, MAX_PRODUCT_IMAGE_REFERENCE_LENGTH, mediaIdFromReference} from '../../shared/media';
@@ -59,7 +60,7 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
       const params = new URLSearchParams({q: query, barcode});
       let onlinePhotos: CatalogPhoto[] = [];
       try {
-        const response = await fetch("/api/product-photos?" + params, {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(11_000)])});
+        const response = await fetch("/api/product-photos?" + params, {signal: anySignal([controller.signal, timeoutSignal(11_000)])});
         if (response.ok) {
           const data = await response.json();
           if (Array.isArray(data.photos)) onlinePhotos = data.photos.filter((photo: CatalogPhoto) =>
@@ -86,7 +87,7 @@ export function PhotoPicker({ref, value, onChange, onBusyChange, disabled = fals
     if (mediaIdFromReference(photo.image)) return photo.image;
     const url = photo.credit ? catalogImageUrl(photo.image, photo.credit.catalog) : photo.image;
     if (!url) throw new Error("This photo source is unavailable.");
-    const response = await fetch(url, {signal: AbortSignal.timeout(10_000), referrerPolicy: "no-referrer"});
+    const response = await fetch(url, {signal: timeoutSignal(10_000), referrerPolicy: "no-referrer"});
     if (!response.ok || Number(response.headers.get("content-length")) > 5_000_000) throw new Error("This photo could not be downloaded. Try another result.");
     const image = await response.blob();
     if (image.size > 5_000_000) throw new Error("Choose a smaller photo.");

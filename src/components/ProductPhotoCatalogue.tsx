@@ -1,3 +1,4 @@
+import {anySignal, timeoutSignal} from '../lib/browser-compat';
 import {useEffect, useRef, useState} from 'react';
 import {Search, X} from 'lucide-react';
 import {bundledCatalogPhotos, catalogImageUrl, googlePhotoSearchUrl, matchingCatalogPhotos, photoBarcode, photoCatalogs, photoQuery, type CatalogPhoto} from '../../shared/product-photo-catalog';
@@ -48,7 +49,7 @@ export default function ProductPhotoCatalogue({name, barcode, onChoose, onClose}
     abort.current = controller;
     const params = new URLSearchParams({q: query, barcode: code});
     setLoading(true);
-    fetch('/api/product-photos?' + params, {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(11_000)])})
+    fetch('/api/product-photos?' + params, {signal: anySignal([controller.signal, timeoutSignal(11_000)])})
       .then(async response => {
         if (!response.ok) throw new Error('Search unavailable');
         const json = await response.json() as {photos: CatalogPhoto[]};

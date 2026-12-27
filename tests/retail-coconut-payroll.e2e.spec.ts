@@ -2,6 +2,9 @@ import {expect, test, type Page} from '@playwright/test';
 
 async function openSection(page: Page, name: string) {
   const menu = page.getByRole('navigation', {name: 'Coconut workspace'});
+  if (!(await menu.isVisible())) {
+    await page.getByRole('button', {name: 'Menu', exact: true}).click();
+  }
   await menu.getByRole('button').filter({hasText: name}).click();
   await expect(page.getByRole('heading', {name, exact: true})).toBeVisible();
 }

@@ -124,7 +124,7 @@ function Modal({
           ),
         );
         const first = focusable[0];
-        const last = focusable.at(-1);
+        const last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last?.focus();
@@ -832,7 +832,7 @@ export default function Management({ page }: { page: Page }) {
             ))}
             <g className="overview-graph-series">
               <path
-                d={`${path} L ${points.at(-1)?.x} ${height} L 18 ${height} Z`}
+                d={`${path} L ${points[points.length - 1]?.x} ${height} L 18 ${height} Z`}
                 fill="url(#sales-fill)"
               />
               <path
@@ -3711,15 +3711,14 @@ export default function Management({ page }: { page: Page }) {
                   {"Total"}
                   <strong>
                     {money(
-                      Math.round(
-                        purchaseLines.reduce(
-                          (sum, line) =>
-                            sum +
+                      purchaseLines.reduce(
+                        (sum, line) =>
+                          sum +
+                          Math.round(
                             Number(line.quantity || 0) *
-                              Number(line.unitCost || 0) *
-                              100,
-                          0,
-                        ),
+                              Math.round(Number(line.unitCost || 0) * 100),
+                          ),
+                        0,
                       ),
                     )}
                   </strong>

@@ -1,3 +1,4 @@
+import {cloneData} from './browser-compat';
 import {useSyncExternalStore} from 'react';
 import {demoStorageKey} from './demo-mode';
 import type {Settings} from '../../shared/types';
@@ -26,7 +27,7 @@ export interface DevicePreferences{fontScale:number;shortcuts:Record<ShortcutAct
 const key=demoStorageKey('retail-pos-device-preferences');
 const defaults:DevicePreferences={fontScale:1,shortcuts:Object.fromEntries(shortcutActions.map(action=>[action.id,action.defaultKey])) as Record<ShortcutAction,string>,receipt:{}};
 let current:DevicePreferences=read();
-function read():DevicePreferences{try{const stored=JSON.parse(localStorage.getItem(key)||'null');return {fontScale:Math.min(1.4,Math.max(.9,Number(stored?.fontScale)||1)),shortcuts:{...defaults.shortcuts,...stored?.shortcuts},receipt:stored?.receipt||{}};}catch{return structuredClone(defaults);}}
+function read():DevicePreferences{try{const stored=JSON.parse(localStorage.getItem(key)||'null');return {fontScale:Math.min(1.4,Math.max(.9,Number(stored?.fontScale)||1)),shortcuts:{...defaults.shortcuts,...stored?.shortcuts},receipt:stored?.receipt||{}};}catch{return cloneData(defaults);}}
 const subscribe=(callback:()=>void)=>{window.addEventListener('device-preferences',callback);const storage=(event:StorageEvent)=>{if(event.key===key){current=read();callback();}};window.addEventListener('storage',storage);return()=>{window.removeEventListener('device-preferences',callback);window.removeEventListener('storage',storage);};};
 export function useDevicePreferences(){return useSyncExternalStore(subscribe,()=>current);}
 export function getDevicePreferences(){return current;}
