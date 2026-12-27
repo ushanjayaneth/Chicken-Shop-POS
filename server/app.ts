@@ -22,6 +22,7 @@ import {registerStaffRoutes} from './staff';
 import {createMonitorHandler,type MonitorOptions} from './monitor/handler';
 import {findProductPhotos} from './product-photos.js';
 import {createCoconutHandler} from './coconut.js';
+import {createAiHandler} from './ai.js';
 
 const command = z.string().min(8).max(160);
 const id = z.string().min(1).max(160);
@@ -155,7 +156,8 @@ export async function createApp(options: AppOptions = {}) {
   });
   const monitor=createMonitorHandler(options.monitor);
   const coconut=createCoconutHandler(options.monitor);
-  for(const [path,handler] of [['/api/cloud',monitor],['/api/coconut',coconut]] as const) app.all(path,{bodyLimit:700000},async(request,reply)=>{
+  const aiHandler=createAiHandler();
+  for(const [path,handler] of [['/api/cloud',monitor],['/api/coconut',coconut],['/api/ai',aiHandler]] as const) app.all(path,{bodyLimit:700000},async(request,reply)=>{
     const headers=new Headers();for(const [key,value] of Object.entries(request.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(','):value);
     const response=await handler(new Request(`${request.protocol}://${request.headers.host}${request.url}`,{method:request.method,headers,...(['GET','HEAD'].includes(request.method)?{}:{body:JSON.stringify(request.body)})}));
     for(const [key,value] of response.headers)reply.header(key,value);return reply.code(response.status).send(await response.text());

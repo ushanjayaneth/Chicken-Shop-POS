@@ -1,4 +1,5 @@
 import { cloneData, randomId } from "../lib/browser-compat";
+import { createCoconutAi } from "./ai.js";
 import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
@@ -89,10 +90,232 @@ function useState(state) {
   baseline = cloneData(state);
 }
 
+let aiWidget;
+
+function aiContext() {
+  const today = TD(),
+    td = sum(today, today),
+    d = drawer();
+  return {
+    today,
+    drawerCash: d.bal,
+    todaySummary: {
+      revenue: td.r,
+      costOfGoods: td.c,
+      grossProfit: td.g,
+      wastage: td.w,
+      expenses: td.x,
+      netProfit: td.net,
+      orders: td.n,
+    },
+    products: S.p.map((p) => ({
+      id: p.id,
+      name: p.n,
+      cat: p.cat,
+      unit: p.u,
+      sellUnit: p.sellU || p.u,
+      role: p.role || "",
+      stock: p.stock,
+      cost: p.cost,
+    })),
+    staff: S.st.map((w) => ({
+      id: w.id,
+      name: w.n,
+      role: w.r,
+      dailyWage: w.dw,
+      huskingRate: w.hr,
+      balanceOwed: wageBalance(w.id),
+    })),
+    suppliers: S.su.map((s) => ({ id: s.id, name: s.n, weOwe: owe(s.id) })),
+    customers: S.cu.map((c) => ({ id: c.id, name: c.n, loanBalance: bal(c.id) })),
+  };
+}
+
+async function aiConfirmAction(actionItem) {
+  if (!S) throw new Error("Workspace is not ready.");
+  const a = actionItem.args || {};
+  let msg = "";
+  switch (actionItem.tool) {
+    case "coconut_record_husking": {
+      const worker = S.st.find((w) => w.id === a.workerId);
+      if (!worker) throw new Error("Worker not found.");
+      const n = q(Number(a.count));
+      const r = Number(a.ratePerNut);
+      if (!(n > 0) || !(r > 0)) throw new Error("Invalid count or rate.");
+      const raw = a.rawPid ? P(a.rawPid) : findRoleProduct("unhusked");
+      const out = a.outPid ? P(a.outPid) : findRoleProduct("dehusked");
+      const husk = a.huskPid ? P(a.huskPid) : findRoleProduct("husk");
+      if (raw && raw.stock + 1e-9 < n) throw new Error(`Only ${q(raw.stock)} pcs in ${raw.n}`);
+      const rawCost = raw ? raw.cost : 0;
+      const earned = roundMoney(n * r);
+      if (raw) raw.stock = q(raw.stock - n);
+      if (out) {
+        const nextStock = q(out.stock + n);
+        if (raw && nextStock > 0) out.cost = roundCost((out.stock * out.cost + n * rawCost) / nextStock);
+        out.stock = nextStock;
+      }
+      if (husk) {
+        const nextStock = q(husk.stock + n);
+        if (nextStock > 0) husk.cost = roundCost((husk.stock * husk.cost + n * r) / nextStock);
+        husk.stock = nextStock;
+      }
+      S.hk.unshift({
+        id: uid(),
+        ts: Date.now(),
+        d: a.date || TD(),
+        sid: worker.id,
+        n,
+        r,
+        amt: earned,
+        ...(raw ? { rawPid: raw.id, rawCost } : {}),
+        ...(out ? { outPid: out.id } : {}),
+        ...(husk ? { huskPid: husk.id, huskCosted: true } : {}),
+      });
+      msg = `Husking saved for ${worker.n}`;
+      break;
+    }
+    case "coconut_record_sorting": {
+      const src = P(a.srcPid) || findRoleProduct("dehusked");
+      if (!src) throw new Error("Source dehusked product not found.");
+      const outputs = (Array.isArray(a.outputs) ? a.outputs : [])
+        .map((o) => ({ pid: o.pid, q: q(Number(o.qty)) }))
+        .filter((o) => o.pid && o.q > 0 && P(o.pid));
+      const waste = q(Number(a.wasteQty || 0));
+      const total = q(outputs.reduce((s, o) => s + o.q, 0) + waste);
+      if (!(total > 0)) throw new Error("Enter at least one sorted or rejected count.");
+      if (total > src.stock + 1e-9) throw new Error(`Only ${q(src.stock)} pcs in ${src.n}`);
+      const ts = Date.now(),
+        srcCost = src.cost;
+      src.stock = q(src.stock - total);
+      for (const entry of outputs) {
+        const target = P(entry.pid);
+        const nextStock = q(target.stock + entry.q);
+        if (nextStock > 0) target.cost = roundCost((target.stock * target.cost + entry.q * srcCost) / nextStock);
+        target.stock = nextStock;
+      }
+      if (waste > 0) {
+        S.w.unshift({
+          id: uid(),
+          ts,
+          pid: src.id,
+          n: src.n,
+          q: waste,
+          v: roundMoney(waste * srcCost),
+          r: a.wasteReason || "Spoiled",
+          m: "Sorting batch",
+        });
+      }
+      S.sr = S.sr || [];
+      S.sr.unshift({
+        id: uid(),
+        ts,
+        d: a.date || TD(),
+        srcPid: src.id,
+        total,
+        outputs,
+        waste,
+        ...(waste > 0 ? { wasteReason: a.wasteReason || "Spoiled" } : {}),
+      });
+      msg = `Sorted ${q(total)} pcs from ${src.n}`;
+      break;
+    }
+    case "coconut_add_stock": {
+      const p = P(a.pid);
+      if (!p) throw new Error("Product not found.");
+      const qty = q(Number(a.qty));
+      const c = Number(a.unitCost);
+      if (!(qty > 0) || c < 0) throw new Error("Invalid quantity or cost.");
+      const sid = a.supplierId || "";
+      p.cost = roundCost((p.stock * p.cost + qty * c) / (p.stock + qty));
+      p.stock = q(p.stock + qty);
+      S.pu.unshift({
+        id: uid(),
+        ts: Date.now(),
+        sid,
+        pid: p.id,
+        n: p.n,
+        u: p.u,
+        q: qty,
+        c,
+        paid: Boolean(a.paid) || !sid,
+      });
+      msg = `${p.n} added to stock`;
+      break;
+    }
+    case "coconut_pay_worker": {
+      const worker = S.st.find((w) => w.id === a.workerId);
+      if (!worker) throw new Error("Worker not found.");
+      const amt = roundMoney(Number(a.amount));
+      const kind = a.kind === "advance" ? "advance" : "settlement";
+      const err = wagePaymentError({ sid: worker.id, a: amt, kind });
+      if (err) throw new Error(err);
+      const id = uid(),
+        ts = Date.now();
+      S.wp.unshift({ id, ts, d: dk(ts), sid: worker.id, amt, kind });
+      S.ex.unshift({ id, ts, d: (kind === "advance" ? "Advance" : "Wages") + " – " + worker.n, cat: "Payroll", amt });
+      msg = `Rs. ${f(amt)} paid to ${worker.n}`;
+      break;
+    }
+    case "coconut_record_expense": {
+      const amt = roundMoney(Number(a.amount));
+      const d = String(a.description || "").trim();
+      if (!d || !(amt > 0)) throw new Error("Enter description and amount.");
+      S.ex.unshift({ id: uid(), ts: Date.now(), d, cat: a.category || "Other", amt });
+      msg = `Expense saved: ${d}`;
+      break;
+    }
+    case "coconut_record_wastage": {
+      const p = P(a.pid);
+      const qty = q(Number(a.qty));
+      if (!p || !(qty > 0) || qty > p.stock + 1e-9) throw new Error("Check product stock for wastage.");
+      p.stock = q(p.stock - qty);
+      S.w.unshift({
+        id: uid(),
+        ts: Date.now(),
+        pid: p.id,
+        n: p.n,
+        q: qty,
+        v: roundMoney(qty * p.cost),
+        r: a.reason || "Spoiled",
+        m: "",
+      });
+      msg = `Wastage recorded for ${p.n}`;
+      break;
+    }
+    case "coconut_drawer_movement": {
+      const amt = roundMoney(Number(a.amount));
+      const t = a.direction === "in" ? "in" : "out";
+      const eff = a.effect || (t === "in" ? "cash" : "cash");
+      if (!(amt > 0)) throw new Error("Enter a positive amount.");
+      if (t === "out" && amt > drawer().bal + 1e-7) throw new Error("Not enough cash in drawer.");
+      const id = uid(),
+        ts = Date.now(),
+        r = String(a.reason || "").trim() || "AI entry";
+      S.dr.unshift({ id, ts, t, amt, r, eff, ...(a.note ? { note: String(a.note) } : {}) });
+      if (t === "out" && eff === "profit") S.ex.unshift({ id, ts, d: r, cat: "Drawer", amt });
+      if (t === "in" && eff === "income") S.oi.unshift({ id, ts, d: r, amt });
+      msg = `Drawer ${t === "in" ? "deposit" : "withdrawal"} saved`;
+      break;
+    }
+    default:
+      throw new Error("Unsupported AI action.");
+  }
+  if (!(await save())) throw new Error("Could not save changes.");
+  draw();
+  toast(msg);
+}
+
 export function renderRetail(state, persist) {
   store = persist;
   useState(state);
   draw();
+  if (!aiWidget) {
+    aiWidget = createCoconutAi({
+      getContext: aiContext,
+      onConfirmAction: aiConfirmAction,
+      onToast: (message) => toast(message),
+    });
+  }
 }
 
 export function retailUpdateBlocker() {

@@ -74,6 +74,7 @@ const Management = lazy(() => import('./pages/Management'));
 const StaffWorkspace = lazy(()=>import('./pages/Staff'));
 const Products = lazy(() => import('./pages/Products'));
 const WorkspacePreferences = lazy(() => import('./components/WorkspacePreferences').then(module=>({default:module.WorkspacePreferences})));
+const AiAssistant = lazy(() => import('./components/AiAssistant'));
 const DeviceSetup = lazy(() => import('./components/DeviceSetup').then(module=>({default:module.DeviceSetup})));
 const InitialDeviceRestore = lazy(() => import('./components/DeviceSetup').then(module=>({default:module.InitialDeviceRestore})));
 
@@ -988,6 +989,7 @@ function WorkspaceApp() {
           ))}
         </div>
         {updateReady && !updateOpen && <button className="update-reminder button" aria-label="Update available" onClick={() => {setUpdateError('');setUpdateOpen(true);}}><RefreshCw size={16}/><span>Update available</span></button>}
+        <Suspense fallback={null}>{!adminLocked && <AiAssistant />}</Suspense>
       </div>
       {receipt && (
         <Receipt
