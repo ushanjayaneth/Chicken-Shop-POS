@@ -343,7 +343,7 @@ function draw() {
         navO = !navO;
         draw();
       },
-    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button><h1><span class="lg">🥥</span><span>Coconut<small>Workspace</small></span></h1></div>${navO ? `<div class="cc-nav-backdrop" aria-hidden="true" ${action("click", () => { navO = 0; draw(); })}></div>` : ""}<nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${navGroupsHtml}
+    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button><h1><span class="lg">🥥</span><span>Coconut<small>Workspace</small></span></h1></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${navGroupsHtml}
     <div class="nv-footer">
       <a id="ccShopLink" class="nav-demo nav-shop" href="${demoMode ? shopDemoUrl : "/"}"><span aria-hidden="true">↗</span>${demoMode ? "Shop demo" : "Shop POS"}</a>
       <a id="ccDemoLink" class="nav-demo" href="/coconut.html${demoMode ? "" : "?demo=1"}" data-active="${demoMode}"><span aria-hidden="true"></span>${demoMode ? "Exit demo" : "Open demo"}</a>

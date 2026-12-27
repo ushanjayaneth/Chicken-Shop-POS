@@ -299,27 +299,20 @@ select:focus-visible {
 .hb.op i:nth-child(3) {
   transform: translateY(-6px) rotate(-45deg);
 }
-.cc-nav-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 44;
-  background: rgba(0, 0, 0, 0.45);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-  animation: fadeIn 0.2s ease both;
-}
 .nv {
   display: none;
-  position: fixed;
-  top: calc(var(--safe-top) + 12px);
-  bottom: calc(var(--safe-bottom) + 12px);
-  left: calc(var(--safe-left) + 12px);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 12px;
+  right: auto;
   width: min(268px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+  max-height: calc(100vh - 84px - var(--safe-top) - var(--safe-bottom));
+  max-height: calc(100dvh - 84px - var(--safe-top) - var(--safe-bottom));
   background: var(--sbg);
   background-color: var(--side-top);
   border: 1px solid var(--ln);
-  border-radius: 20px;
-  padding: 12px;
+  border-radius: 18px;
+  padding: 10px;
   overflow: auto;
   overscroll-behavior: contain;
   box-shadow: var(--shl);
@@ -329,7 +322,7 @@ select:focus-visible {
 }
 .nv.open {
   display: flex;
-  animation: drawerIn 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+  animation: menuIn 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .nav-section + .nav-section {
   margin-top: 6px;
@@ -1759,11 +1752,9 @@ td button {
       -webkit-backdrop-filter: blur(18px);
       backdrop-filter: blur(18px);
     }
-    .side, .nv.open {
+    .nv.open {
       background: linear-gradient(185deg, color-mix(in srgb, var(--side-top) 94%, transparent),
         color-mix(in srgb, var(--side-bottom) 94%, transparent));
-    }
-    .nv.open {
       -webkit-backdrop-filter: blur(18px);
       backdrop-filter: blur(18px);
     }
