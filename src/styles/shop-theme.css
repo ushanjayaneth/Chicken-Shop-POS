@@ -20,12 +20,19 @@
 }
 
 :root[data-fullscreen="fitted"] .main { margin-left: 0; }
+:root[data-fullscreen="fitted"] .sidebar {
+  inset: var(--shop-toolbar-size, 77px) 0 0;
+  width: auto;
+  transform: translateY(-100%);
+  transition: transform 0.25s;
+}
+:root[data-fullscreen="fitted"] .sidebar.mobile-open { transform: translateY(0); }
 :root[data-fullscreen="fitted"] .sidebar:not(.mobile-open) { visibility: hidden; }
 :root[data-fullscreen="fitted"] .mobile-menu-button { display: inline-flex; }
 :root[data-fullscreen="fitted"] .mobile-overlay {
   display: block;
   position: fixed;
-  inset: 0;
+  inset: var(--shop-toolbar-size, 77px) 0 0;
   z-index: 49;
   background: #0008;
 }

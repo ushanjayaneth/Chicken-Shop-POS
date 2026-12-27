@@ -748,7 +748,7 @@ function WorkspaceApp() {
         {mobileNav && (
           <div className="mobile-overlay" onClick={() => setMobileNav(false)} />
         )}
-        <aside className={`sidebar ${mobileNav ? "mobile-open" : ""}`}>
+        <aside id="main-navigation-panel" className={`sidebar ${mobileNav ? "mobile-open" : ""}`}>
           <Brand onAdmin={admin.enabled?()=>{
             if(admin.unlocked){lockAdmin(sharedCloudSource());if(adminPages.has(page))routeTo('pos',null,true);notify('Admin access locked.');}
             else{setAdminError('');setAdminPin('');setAdminDialog(true);}
@@ -824,9 +824,12 @@ function WorkspaceApp() {
           <header className="topbar">
             <button className="icon-button app-back-button" onClick={back} aria-label="Go back one step" title="Go back"><ArrowLeft size={17}/></button>
             <button
+              type="button"
               className="icon-button mobile-menu-button"
-              onClick={() => setMobileNav(true)}
-              aria-label="Open navigation"
+              onClick={() => setMobileNav((open) => !open)}
+              aria-label={mobileNav ? "Close navigation" : "Open navigation"}
+              aria-expanded={mobileNav}
+              aria-controls="main-navigation-panel"
             >
               <Menu size={19} />
             </button>
