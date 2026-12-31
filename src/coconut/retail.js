@@ -2,6 +2,7 @@ import { cloneData, randomId } from "../lib/browser-compat";
 import { createCoconutAi } from "./ai.js";
 import { coconutBooks } from "./ai-data.js";
 import { prepareEntries } from "./ai-actions.js";
+import {applyBranding, bindIdentity, discardIdentity, editingIdentity, identityCard, preparePicture} from "./branding.js";
 import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
@@ -89,6 +90,7 @@ function image(product) {
 function useState(state) {
   S = state;
   baseline = cloneData(state);
+  applyBranding(state.branding);
 }
 
 let aiWidget;
@@ -227,6 +229,7 @@ export function renderRetail(state, persist) {
   }
 }
 export function retailUpdateBlocker() {
+  if (editingIdentity()) return "Save or cancel the workspace changes first.";
   if (saving) return "Wait for the current save to finish, then try again.";
   if (SO || W || ed || $("#ccReceipt[open], #ccInstallHelp[open]"))
     return "Finish or close the open screen before updating.";
@@ -236,14 +239,21 @@ export function retailUpdateBlocker() {
 
 export function refreshRetail(state) {
   latest = state;
+  if (S && !saving && (SO || W || ed || cart.length || editingIdentity() || document.activeElement?.matches("#v input, #v select"))) {
+    // A draft must not be replaced by a background refresh. Photos can be
+    // refreshed independently without changing prices, quantities or inputs.
+    const incoming = new Map(state.p.map(p => [p.id,p.img]));
+    document.querySelectorAll("#v [data-product-picture]").forEach(node => {
+      const src = incoming.get(node.dataset.productPicture);
+      if (src === undefined || (node.querySelector("img")?.getAttribute("src") || "") === src) return;
+      const p = state.p.find(product => product.id === node.dataset.productPicture);
+      if (p) node.innerHTML = image(p);
+    });
+    return;
+  }
   if (
     !S ||
-    saving ||
-    SO ||
-    W ||
-    ed ||
-    cart.length ||
-    document.activeElement?.matches("#v input, #v select")
+    saving
   )
     return;
   if (JSON.stringify(baseline) !== JSON.stringify(state)) {
@@ -270,6 +280,7 @@ async function save() {
 
 function navigate(destination) {
   if (destination !== tab) {
+    discardIdentity();
     ed = null;
     SO = null;
     W = null;
@@ -448,7 +459,7 @@ function draw() {
         navO = !navO;
         draw();
       },
-    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button><h1><span class="lg">🥥</span><span>Coconut<small>Workspace</small></span></h1></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${navGroupsHtml}
+    )} aria-label="Menu" aria-expanded="${Boolean(navO)}"><i></i><i></i><i></i></button><h1><span class="lg">${S.branding?.logo ? `<img src="${E(S.branding.logo)}" alt="">` : "🥥"}</span><span class="workspace-name">${E(S.branding?.name || "Coconut")}<small>Workspace</small></span></h1></div><nav class="nv${navO ? " open" : ""}" aria-label="Coconut workspace">${navGroupsHtml}
     <div class="nv-footer">
       <a id="ccShopLink" class="nav-demo nav-shop" href="${demoMode ? shopDemoUrl : "/"}"><span aria-hidden="true">↗</span>${demoMode ? "Shop demo" : "Shop POS"}</a>
       <a id="ccDemoLink" class="nav-demo" href="/coconut.html${demoMode ? "" : "?demo=1"}" data-active="${demoMode}"><span aria-hidden="true"></span>${demoMode ? "Exit demo" : "Open demo"}</a>
@@ -469,6 +480,7 @@ function draw() {
     VW[tab](title, date) + (ed ? modal() : "") + (W ? wzM() : "") + (SO ? saleM() : ""),
   );
   aiWidget?.renderGuide(tab);
+  if (tab === "settings") bindIdentity(S.branding, saveIdentity);
   if (SO) {
     const i = $("#sp_");
     if (i) {
@@ -629,7 +641,7 @@ function gridH() {
     products.map(
       (p, i) =>
         `<button type="button" class="tile" style="--i:${Math.min(i, 12)}" aria-label="Sell ${E(p.n)}" aria-describedby="pos-stock-${E(p.id)}" ${action("click", () => openSale(p.id))}>
-          <span class="im">${image(p)}</span>
+          <span class="im" data-product-picture="${E(p.id)}">${image(p)}</span>
           <span class="tb">
             <b>${E(p.n)}</b>
             <small id="pos-stock-${E(p.id)}">${p.stock <= p.min && p.min > 0 ? `<span class="lo">Low stock · ${q(p.stock)} left</span>` : `Stock ${q(p.stock)} ${E(p.u)}${isPcsToKg(p) ? " · Sell kg" : ""}`}</small>
@@ -1402,7 +1414,7 @@ async function photo(input) {
   status.textContent = "Preparing photo…";
   saveButton.disabled = true;
   try {
-    const data = await shrink(file);
+    const data = await preparePicture(file);
     if (ed !== product || pendingProductPhoto !== request) return;
     product.img = data;
     $("#ph").innerHTML = image(product);
@@ -1449,25 +1461,6 @@ async function saveP() {
     draw();
   }
 }
-async function shrink(file) {
-  const url = URL.createObjectURL(file);
-  const photo = new Image();
-  try {
-    photo.src = url;
-    await photo.decode().catch(() => {throw new Error("Could not open this photo");});
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 240 / Math.max(photo.width, photo.height));
-    canvas.width = Math.max(1, Math.round(photo.width * scale));
-    canvas.height = Math.max(1, Math.round(photo.height * scale));
-    canvas.getContext("2d").drawImage(photo, 0, 0, canvas.width, canvas.height);
-    let jpeg = canvas.toDataURL("image/jpeg", 0.8);
-    if (jpeg.length > 100000) jpeg = canvas.toDataURL("image/jpeg", 0.5);
-    if (jpeg.length > 100000) throw new Error("This photo is too large");
-    return jpeg;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 function qpick(id) {
   const input = document.createElement("input");
   input.type = "file";
@@ -1476,7 +1469,7 @@ function qpick(id) {
     const file = input.files[0];
     if (!file) return;
     try {
-      const data = await shrink(file);
+      const data = await preparePicture(file);
       const product = P(id);
       if (!product) return;
       product.img = data;
@@ -2908,8 +2901,21 @@ window.addEventListener("storage", (event) => {
 });
 applyTextSize();
 
+async function saveIdentity(branding) {
+  if (saving) throw new Error("Wait for the current save to finish.");
+  saving = true;
+  try {
+    const state = await store(baseline, {...baseline,branding});
+    latest = state;
+    discardIdentity();
+    useState(state);
+    draw();
+    toast("Workspace saved");
+  } finally { saving = false; }
+}
+
 function vSettings() {
-  return `<div class="card">
+  return identityCard + `<div class="card">
       <h3>Display and sound</h3>
       <div class="seg coconut-display-options">
         <button class="g" type="button" id="ccThemeSetting" ${action("click", theme)}>Dark theme</button>

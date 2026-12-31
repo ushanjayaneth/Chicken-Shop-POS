@@ -46,6 +46,12 @@ const productPhoto = z
   .regex(
     /^(?:|\/images\/coconut\/p[0-8]\.jpg|data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2})$/,
   );
+const brandPicture = z.string().max(130000).regex(/^(?:|data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2})$/);
+const branding = z.strictObject({
+  name: z.string().trim().min(1).max(60).regex(/^[^\u0000-\u001f\u007f]+$/),
+  logo: brandPicture,
+  icon: brandPicture,
+});
 const row = (shape) => z.strictObject({ id, ...shape });
 const entry = (shape) => row({ ts: timestamp, ...shape });
 const cartLine = z.strictObject({
@@ -168,9 +174,10 @@ export const retailPath = (parts, validId) =>
   parts.length === 3 &&
   parts[0] === "retail" &&
   ((hasOwn(schemas, parts[1]) && validId(parts[2])) ||
-    (parts[1] === "meta" && parts[2] === "no"));
+    (parts[1] === "meta" && ["no", "branding"].includes(parts[2])));
 
 export function retailValue([, collection, key], value) {
+  if (collection === "meta" && key === "branding") return value === null || branding.safeParse(value).success;
   if (value === null)
     return collection !== "meta" && collection !== "p" && collection !== "s";
   if (collection === "meta") return counter.safeParse(value).success;
@@ -194,7 +201,7 @@ export function withRetailDefaults(snapshot) {
 
 export function retailView(snapshot) {
   const { retail } = withRetailDefaults(snapshot);
-  const state = { cat: [...categories], no: retail.meta.no, at: {} };
+  const state = { cat: [...categories], no: retail.meta.no, at: {}, branding:retail.meta.branding ?? null };
   for (const name of collections) {
     state[name] = Object.values(retail[name] ?? {}).sort(
       (a, b) => (b.ts ?? 0) - (a.ts ?? 0),
@@ -473,5 +480,8 @@ export function retailOperations(before, after) {
     compare(name, indexed(before[name]), indexed(after[name]));
   compare("at", attendance(before), attendance(after));
   compare("meta", { no: before.no }, { no: after.no });
+  if (JSON.stringify(before.branding ?? null) !== JSON.stringify(after.branding ?? null)) {
+    operations.push({path:"retail/meta/branding", type:after.branding ? "set" : "del", data:after.branding});
+  }
   return operations;
 }

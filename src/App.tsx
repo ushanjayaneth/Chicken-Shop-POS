@@ -141,6 +141,31 @@ function Brand({onAdmin,unlocked=false}:{onAdmin?:()=>void;unlocked?:boolean}={}
   );
 }
 
+function CoconutLink({sidebar=false}:{sidebar?:boolean}) {
+  const [identity,setIdentity] = useState({name:demoMode?'Coconut demo':'Coconut workspace',logo:''});
+  useEffect(()=>{
+    if(demoMode) return;
+    const controller = new AbortController();
+    const load = async () => {
+      if(!navigator.onLine) return;
+      try {
+        const response=await fetch('/api/coconut?action=manifest',{cache:'no-store',signal:controller.signal});
+        if(!response.ok) return;
+        const {workspace}=await response.json();
+        if(workspace && typeof workspace.name==='string')
+          setIdentity({name:workspace.name || 'Coconut workspace',logo:/^\/api\/coconut\?action=logo&v=[a-f0-9]+$/.test(workspace.logo)?workspace.logo:''});
+      } catch { /* The default workspace link still works offline. */ }
+    };
+    void load();
+    window.addEventListener('focus',load);
+    return ()=>{controller.abort();window.removeEventListener('focus',load);};
+  },[]);
+  return <a className={(sidebar?'nav-item':'button button-ghost')+' workspace-switch'} href={demoMode?coconutDemoUrl:'/coconut.html'} title={identity.name}>
+    {identity.logo?<img src={identity.logo} alt="" width="20" height="20" style={{borderRadius:5}}/>:<Leaf size={sidebar?17:15}/>}
+    <span style={{overflowWrap:'anywhere'}}>{identity.name}</span>
+  </a>;
+}
+
 function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLogin?: (user: User) => void;onSetup?:()=>void;onRestore?:()=>void;deviceInfo?:LocalWorkspaceInfo|null;cloudLogin?:(pin:string)=>Promise<void> }) {
   const mode=useWorkspaceMode();
   const [pin, setPin] = useState("");
@@ -227,7 +252,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
         >
           <div className="login-links">
             <ShopThemeToggle />
-            <a className="button button-ghost workspace-switch" href="/coconut.html"><Leaf size={15}/> Coconut workspace</a>
+            <CoconutLink/>
             <a className="button button-ghost workspace-switch" href={shopDemoUrl}>Open demo</a>
             <InstallAppButton className="button button-ghost" />
           </div>
@@ -783,7 +808,7 @@ function WorkspaceApp() {
           <div className="sidebar-footer">
             <SoundToggle/>
             {!demoMode&&<InstallAppButton className="nav-item" />}
-            <a className="nav-item workspace-switch" href={demoMode?coconutDemoUrl:'/coconut.html'} title="Coconut workspace"><Leaf size={17}/><span>{demoMode?'Coconut demo':'Coconut workspace'}</span></a>
+            <CoconutLink sidebar/>
             {sharedCloudSource()&&user.role==='owner'&&!adminLocked&&<button type="button" className="nav-item workspace-switch" title="Download previous shop records" onClick={async()=>{
               const source=sharedCloudSource(); if(!source)return;
               try {

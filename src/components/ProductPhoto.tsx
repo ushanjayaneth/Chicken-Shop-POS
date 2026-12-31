@@ -1,12 +1,10 @@
 import {photoCatalogs, type CatalogPhotoCredit} from '../../shared/product-photo-catalog';
-import {timeoutSignal} from '../lib/browser-compat';
+import {cloudPhoto} from '../lib/cloud-photos';
 import {useEffect, useState, type ImgHTMLAttributes} from 'react';
 import {base64ToBytes, mediaIdFromReference, type MediaRecord} from '../../shared/media';
 import {localDb} from '../lib/local/db';
 import {isDeviceWorkspace} from '../lib/workspace-mode';
-import {getCloudOfflineReplica} from '../lib/cloud-offline';
 import {sharedCloudSource} from '../lib/cloud-shared';
-import {cloudRequest} from '../lib/cloud-sync';
 
 interface CachedPhoto {url: string; users: number; accessed: number; credit?: CatalogPhotoCredit}
 const cache = new Map<string, CachedPhoto>();
@@ -25,18 +23,13 @@ async function photoSource(id: string, sourceId: string | null, retry = false): 
   let request = pending.get(key);
   if (!request) {
     request = (async () => {
-      const replica = sourceId ? getCloudOfflineReplica(sourceId) : null;
-      const db = replica?.db ?? localDb;
-      let record = (await db.records.get(['media', id]))?.value as MediaRecord | undefined;
-      if (!record && replica && sourceId && navigator.onLine !== false) {
-        if ((retryAfter.get(key) ?? 0) > Date.now()) return null;
-        let response: {media: MediaRecord};
-        try {response = await cloudRequest<{media: MediaRecord}>(`media&sourceId=${encodeURIComponent(sourceId)}&id=${encodeURIComponent(id)}`, undefined, {signal: timeoutSignal(8000)});}
-        catch (error) {retryAfter.set(key, Date.now() + 15000);throw error;}
+      if ((retryAfter.get(key) ?? 0) > Date.now()) return null;
+      let record:MediaRecord | null | undefined;
+      try {
+        record = sourceId ? await cloudPhoto(sourceId,id) :
+          (await localDb.records.get(['media',id]))?.value as MediaRecord | undefined;
         retryAfter.delete(key);
-        await replica.cacheMedia(response.media);
-        record = response.media;
-      }
+      } catch (error) {retryAfter.set(key, Date.now() + 15000);throw error;}
       if (!record) return null;
       const bytes = base64ToBytes(record.data);
       const entry = {url: URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], {type: record.mime})), users: 0, accessed: Date.now(), credit: record.catalogCredit};
@@ -78,9 +71,10 @@ export function ProductPhoto({src = '', alt = '', showCredit = false, ...props}:
     const contact = () => load();
     load();
     window.addEventListener('online', online);
+    window.addEventListener('pageshow', contact);
     // A temporary media failure may recover without a browser offline event.
     window.addEventListener('cloud-contact', contact);
-    return () => {active = false; window.removeEventListener('online', online); window.removeEventListener('cloud-contact', contact); if (acquired) acquired.users = Math.max(0, acquired.users - 1); trimCache();};
+    return () => {active = false; window.removeEventListener('online', online); window.removeEventListener('pageshow', contact); window.removeEventListener('cloud-contact', contact); if (acquired) acquired.users = Math.max(0, acquired.users - 1); trimCache();};
   }, [reference, local, id, sourceId]);
   const url = local ? resolved?.reference === reference ? resolved.url : '' : src.replace(bundledIllustration, '/images/grocery/$1.jpg');
   if (!url) return <span className={`product-photo-empty ${props.className ?? ''}`} role="img" aria-label={alt || 'No product photo'} style={props.style} />;

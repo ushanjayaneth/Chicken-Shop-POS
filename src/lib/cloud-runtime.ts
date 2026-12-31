@@ -2,6 +2,7 @@ import {randomId, timeoutSignal} from './browser-compat';
 import type {Snapshot,User} from '../../shared/types';
 import type {OfflineCloudState} from '../../shared/offline-cloud';
 import {cloudRequest,endCloudSession} from './cloud-sync';
+import {cacheProductPhotos} from './cloud-photos';
 import {adminGrant,hydrateAdminAccess,lockAdmin} from './admin-access';
 import {isAdminOperation} from '../../shared/admin-access';
 import {authorizeOfflinePIN,authorizeOfflineSession,cacheCloudState,clearOfflineSession,getOfflineStatus,isCloudOfflineMutation,markCloudCommandOffline,offlineApi,offlineSession,offlineSignIn,rollbackCloudCommand,syncCloudOutbox,withCloudOfflineLock} from './cloud-offline';
@@ -86,6 +87,7 @@ async function bootstrapCloud(sourceId:string,url:URL,force=false):Promise<Snaps
     }
     const {offlineState:_,...snapshot}=result;
     snapshots.set(key,snapshot);
+    void cacheProductPhotos(sourceId,snapshot.menu).catch(()=>{ /* A visible product can retry on demand. */ });
     const status=await getOfflineStatus(sourceId);
     return decorate(snapshot,true,status.pending,status.lastError,status.lastSync);
   }catch(error){

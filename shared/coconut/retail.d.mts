@@ -81,6 +81,7 @@ interface RetailSortBatch {
 }
 
 interface RetailState extends WageLedger {
+  branding: {name:string; logo:string; icon:string} | null;
   p: RetailProduct[];
   w: RetailWaste[];
   sr: RetailSortBatch[];

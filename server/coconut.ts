@@ -3,6 +3,7 @@ import {applyCoconutCommand, coconutSnapshot, publicSnapshot, validateCommand, t
 import {readFirebase} from './firebase-rest.js';
 import {createMonitorHandler, type MonitorOptions} from './monitor/handler.js';
 import {coconutGeneration,coconutWorkspacePath} from '../shared/chicken-live-generation.js';
+import {brandResponse, publicBrand} from './coconut-brand.js';
 
 const settings = {shopName: chickenShop.name, currency: 'Rs.', address: chickenShop.address, phone: chickenShop.phone};
 
@@ -26,6 +27,9 @@ export function createCoconutHandler(options: MonitorOptions = {}) {
       status, headers: {'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff'},
     });
     try {
+      if (request.method === 'GET' && ['manifest','logo','icon'].includes(action)) {
+        return await brandResponse(action,env);
+      }
       if (['status', 'pos-session', 'pos-login', 'pos-logout'].includes(action)) return auth(request);
       if (action !== 'snapshot' || !['GET', 'POST'].includes(request.method)) return reply({error:'Unknown coconut operation.'}, 404);
       const sessionUrl = new URL(url);
@@ -54,10 +58,13 @@ export function createCoconutHandler(options: MonitorOptions = {}) {
         validateCommand(command);
         const next = applyCoconutCommand(snapshot, command);
         if (next.replayed) return reply(publicSnapshot(snapshot));
+        let branding;
+        try { branding = publicBrand(next.snapshot); }
+        catch { return reply({error:'Choose a valid workspace logo and app icon.'},400); }
         const etag = response.headers.get('etag');
         if (!etag) throw new Error('Missing workspace version.');
         const write = await readFirebase(env, coconutWorkspacePath, {
-          method: 'PUT', headers: {'If-Match': etag}, body: JSON.stringify({json: JSON.stringify(next.snapshot)}),
+          method: 'PUT', headers: {'If-Match': etag}, body: JSON.stringify({json: JSON.stringify(next.snapshot),branding}),
         });
         if (write.status === 412) continue;
         if (!write.ok) throw new Error('Workspace write failed.');

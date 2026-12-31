@@ -160,7 +160,9 @@ export async function createApp(options: AppOptions = {}) {
   for(const [path,handler] of [['/api/cloud',monitor],['/api/coconut',coconut],['/api/ai',aiHandler]] as const) app.all(path,{bodyLimit:700000},async(request,reply)=>{
     const headers=new Headers();for(const [key,value] of Object.entries(request.headers))if(value!==undefined)headers.set(key,Array.isArray(value)?value.join(','):value);
     const response=await handler(new Request(`${request.protocol}://${request.headers.host}${request.url}`,{method:request.method,headers,...(['GET','HEAD'].includes(request.method)?{}:{body:JSON.stringify(request.body)})}));
-    for(const [key,value] of response.headers)reply.header(key,value);return reply.code(response.status).send(await response.text());
+    for(const [key,value] of response.headers)reply.header(key,value);
+    return reply.code(response.status).send(response.headers.get('content-type')?.startsWith('image/') ?
+      Buffer.from(await response.arrayBuffer()) : await response.text());
   });
   app.get('/api/session',async request=>({user:sessionUser(store,request)??null,demo:store.meta('demo')==='true'}));
   app.post('/api/login',async(request,reply)=>{

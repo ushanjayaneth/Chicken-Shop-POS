@@ -14,7 +14,7 @@ try {
     document.head.append(policy);
   }
   const themeKey = '${isCoconut ? 'pol-theme' : 'chicken-shop-theme'}';
-  const theme = localStorage.getItem(demo ? 'chicken-demo:' + themeKey : themeKey);
+  const theme = localStorage.getItem(demo ? 'chicken-demo-v3:' + themeKey : themeKey);
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
 } catch {}`;
 

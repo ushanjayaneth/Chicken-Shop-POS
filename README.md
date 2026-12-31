@@ -10,9 +10,13 @@ The Shop POS includes weighed sales in grams or kilograms, value-to-weight entry
 
 The Coconut Retail Workspace includes sales and returns, held bills, product photos, stock and wastage, purchases and supplier payments, customer loans and repayments, cash drawer, accounting, attendance, husking wages and payroll. Changes are saved to this device and sync to Firebase after reconnecting. A conflict keeps the entries pending and shows the reason. Use **Export pending entries** to save a copy for review.
 
-## Previous records
+In **Coconut → Settings → Workspace identity**, choose a workspace name, logo and app icon, then select **Save changes**. These three fields are visible before sign-in. Connect to the internet to sync them and product photos across devices.
+
+## Owner handover
 
 The live Shop and Coconut workspaces start with empty business records after the reset. Each workspace keeps its PIN. Old device queues belong to the previous workspace and cannot upload to the new one.
+
+Keep the identifiers in `shared/chicken-live-generation.ts` stable across deployments. No cloud deletion runs at startup. A device retires only its old workspace caches when it receives the update.
 
 Use **Open demo** to open the same Shop or Coconut interface with sample stock and no PIN. Each demo uses its own browser database, drafts, and preferences. Demo mode disables cloud connections and live backup imports.
 

@@ -33,7 +33,7 @@ export function mediaIdFromReference(reference: string): string | null {
   return match?.[1] ?? null;
 }
 export function base64ToBytes(data: string): Uint8Array {
-  if (!data || data.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4 || data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error('The photo contains invalid or oversized base64 data.');
+  if (!data || data.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4 || data.length % 4 !== 0 || /[^A-Za-z0-9+/=]/.test(data)) throw new Error('The photo contains invalid or oversized base64 data.');
   const decoded = atob(data);
   if (btoa(decoded) !== data) throw new Error('The photo encoding is invalid.');
   return Uint8Array.from(decoded, character => character.charCodeAt(0));

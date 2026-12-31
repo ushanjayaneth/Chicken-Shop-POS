@@ -4,6 +4,7 @@ import {resolve} from 'node:path';
 import {createApp} from '../server/app';
 import {MemoryMonitorStore, recordKey} from '../server/monitor/store';
 import type {MediaRecord} from '../shared/media';
+import {chickenShopTenant} from '../shared/chicken-live-generation';
 
 test.setTimeout(120000);
 const pin = '98765432';
@@ -20,7 +21,7 @@ async function installedCache(page: Page) {
 
 test('camera and file product photos compress offline, survive reload and sync to a second phone', async ({browser}) => {
   const store = new MemoryMonitorStore();
-  const app = await createApp({databasePath: ':memory:', seed: true, monitor: {store, env: {CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: 'p'.repeat(64)}}});
+  const app = await createApp({databasePath: ':memory:', seed: true, monitor: {store, env: {CLOUD_TENANT_ID: chickenShopTenant, CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: 'p'.repeat(64)}}});
   await app.register(staticPlugin, {root: resolve('dist'), wildcard: false});
   const origin = await app.listen({host: '127.0.0.1', port: 0});
   const context = await browser.newContext({viewport: {width: 1440, height: 1000}, serviceWorkers: 'allow'});
@@ -112,7 +113,7 @@ test('camera and file product photos compress offline, survive reload and sync t
 
 test('editing an imported product retains its draft on outside click and syncs offline edits with the original photo', async ({browser}) => {
   const store = new MemoryMonitorStore();
-  const app = await createApp({databasePath: ':memory:', seed: true, monitor: {store, env: {CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: 'p'.repeat(64)}}});
+  const app = await createApp({databasePath: ':memory:', seed: true, monitor: {store, env: {CLOUD_TENANT_ID: chickenShopTenant, CLOUD_POS_PIN: pin, CLOUD_SESSION_SECRET: 'p'.repeat(64)}}});
   await app.register(staticPlugin, {root: resolve('dist'), wildcard: false});
   const origin = await app.listen({host: '127.0.0.1', port: 0});
   const context = await browser.newContext({viewport: {width: 1440, height: 1000}, serviceWorkers: 'allow'});

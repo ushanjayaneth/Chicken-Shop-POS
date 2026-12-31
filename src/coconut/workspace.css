@@ -367,6 +367,7 @@ select:focus-visible {
   letter-spacing: 0.4px;
 }
 .lg {
+  flex-shrink: 0;
   width: 40px;
   height: 40px;
   border-radius: 13px;
@@ -378,6 +379,35 @@ select:focus-visible {
     0 8px 18px -8px var(--ac),
     inset 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent);
 }
+.lg img { width: 100%; height: 100%; border-radius: inherit; object-fit: contain; }
+.side .sh h1 { min-width: 0; }
+.workspace-name, .gate-brand strong { overflow-wrap: anywhere; }
+.workspace-name { min-width: 0; }
+.identity-card { margin-bottom: 16px; }
+.identity-content { max-width: 660px; }
+.identity-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.identity-picture, .identity-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.identity-picture {
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--sd);
+  border: 1px solid var(--ln);
+}
+.identity-picture img { border-radius: 14px; object-fit: contain; }
+.identity-picture button { padding: 7px 11px; font-size: 13px; }
+.identity-remove { display: block; background: transparent; border: none; color: var(--ls); }
+.identity-fields p, #ccBrandStatus { font-size: 13px; line-height: 1.5; }
+.identity-actions { margin-top: 14px; }
 .side button {
   position: relative;
   display: flex;
@@ -1231,6 +1261,9 @@ button.x:active {
     border-color 0.2s;
 }
 .tile .im {
+  width: 100%;
+  min-width: 0;
+  min-height: 92px;
   aspect-ratio: 1;
   max-height: 240px;
   position: relative;
@@ -1246,6 +1279,7 @@ button.x:active {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .ph img {

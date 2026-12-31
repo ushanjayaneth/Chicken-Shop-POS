@@ -13,6 +13,7 @@ import {
 import { retailOperations, retailView } from "../../shared/coconut/retail.mjs";
 import {coconutGeneration} from "../../shared/chicken-live-generation";
 import {demoMode,demoCoconutDbName} from "../lib/demo-mode";
+import {retirePreviousStorage} from "../lib/handover";
 import { createLocalCredential, verifyLocalPin } from "../lib/local/auth";
 import { getOfflineAccess, offlineAccessAllowed, subscribeOfflineAccess, verifyOfflineAccess } from "../lib/offline-access";
 import {
@@ -22,10 +23,12 @@ import {
   subscribeToAppInstall,
 } from "../lib/app-install";
 import { refreshRetail, renderRetail, retailUpdateBlocker } from "./retail.js";
+import {loadGateIdentity} from "./branding.js";
 import "./workspace.css";
 import "./login.css";
 import "../styles/offline-access.css";
 
+void retirePreviousStorage();
 const db = new Dexie(demoMode ? demoCoconutDbName : "chicken-house-coconut-" + coconutGeneration);
 db.version(1).stores({ workspace: "" });
 const load = () => db.workspace.get("current");
@@ -215,6 +218,7 @@ async function sync() {
     while (signedIn && state?.trusted && state.pending.length) {
       const [head] = state.pending;
       const snapshot = await cloud("snapshot", head);
+      if ("retail/meta/branding" in head.updates) void loadGateIdentity();
       await transact(async () => {
         const latest = await load();
         if (latest?.pending[0]?.id === head.id) {
@@ -385,6 +389,7 @@ async function logIn(event) {
 }
 
 async function boot() {
+  void loadGateIdentity();
   if (demoMode) {
     try {
       const state = await transact(async () => {

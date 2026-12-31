@@ -28,5 +28,5 @@ export async function serveWebHandler(
   }
   const result = await handler(new Request(protocol + '://' + host + request.url, {method:request.method, headers, body}));
   response.writeHead(result.status, Object.fromEntries(result.headers));
-  response.end(await result.text());
+  response.end(Buffer.from(await result.arrayBuffer()));
 }
