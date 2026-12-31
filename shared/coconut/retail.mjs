@@ -221,6 +221,28 @@ export function retailSaleTotals(sale) {
   return { r: revenue, c: cost, p: roundMoney(revenue - cost) };
 }
 
+// The POS stores one discount per bill. Allocate it in cents in proportion
+// to line values, giving the remaining cents to the largest remainders.
+export function retailSaleLines(sale) {
+  const gross = sale.items.map(i => Math.round(roundMoney(i.q * i.pr) * 100));
+  const total = gross.reduce((sum, n) => sum + n, 0);
+  const discount = total - Math.round(retailSaleTotals(sale).r * 100);
+  const shares = gross.map(n => total ? discount * (n / total) : 0);
+  const cents = shares.map(Math.floor);
+  const remaining = discount - cents.reduce((sum, n) => sum + n, 0);
+  const order = shares.map((share, i) => ({i, remainder:share - cents[i]}))
+    .sort((a, b) => b.remainder - a.remainder);
+  for (let k = 0; k < remaining; k++) cents[order[k].i]++;
+  return sale.items.map((item, i) => {
+    const revenue = (gross[i] - cents[i]) / 100;
+    const cost = roundMoney((item.pcs ?? item.q) * item.cost);
+    return {
+      beforeDiscount:gross[i] / 100, discount:cents[i] / 100, revenue, cost,
+      grossProfit:roundMoney(revenue - cost),
+    };
+  });
+}
+
 export function retailWageBalance(state, workerId, asOf, from) {
   const inRange = (date) => (!asOf || date <= asOf) && (!from || date >= from);
   const minor = (amount) => Math.round((amount + Number.EPSILON * amount) * 100);
@@ -334,6 +356,45 @@ export function retailExpenses(state) {
     ...state.ex.filter((expense) => !paymentIds.has(expense.id)),
     ...operating,
   ];
+}
+
+// Both Accounting and the assistant use this same period and payment basis.
+export function retailPeriod(state, from, to, day) {
+  const inRange = date => date >= from && date <= to;
+  const within = row => inRange(row.payrollDate ?? day(row.ts));
+  const sum = (rows, amount) => roundMoney(rows.reduce((n, row) => n + amount(row), 0));
+  const o = { r:0, c:0, n:0, by:{Cash:0, Loan:0}, discount:0, returns:0, lossBills:0, lossOnBills:0, zeroCostLines:0 };
+  for (const sale of state.s.filter(within)) {
+    if (sale.ret) { o.returns++; continue; }
+    const t = retailSaleTotals(sale);
+    o.r = roundMoney(o.r + t.r);
+    o.c = roundMoney(o.c + t.c);
+    o.n++;
+    o.by[sale.pay] = roundMoney(o.by[sale.pay] + t.r);
+    o.discount = roundMoney(o.discount + sale.disc);
+    o.zeroCostLines += sale.items.filter(i => !i.cost).length;
+    if (t.p < 0) {
+      o.lossBills++;
+      o.lossOnBills = roundMoney(o.lossOnBills - t.p);
+    }
+  }
+  o.w = sum(state.w.filter(within), row => row.v);
+  o.expenses = retailExpenses(state).filter(within);
+  o.huskingPayments = retailHuskingPayments(state).filter(within);
+  o.x = sum(o.expenses, row => row.amt);
+  o.hkPaid = sum(o.huskingPayments, row => row.amt);
+  o.oi = sum(state.oi.filter(within), row => row.amt);
+  o.g = roundMoney(o.r - o.c);
+  o.net = roundMoney(o.g - o.w - o.x + o.oi);
+  const drawer = state.dr.filter(within);
+  o.cashIn = roundMoney(o.by.Cash + sum(state.rp.filter(within), row => row.a) +
+    sum(drawer.filter(row => row.t === "in"), row => row.amt));
+  o.cashOut = roundMoney(o.x + o.hkPaid +
+    sum(state.pu.filter(row => row.paid && within(row)), row => roundMoney(row.q * row.c)) +
+    sum(state.sp.filter(within), row => row.a) +
+    sum(drawer.filter(row => row.t === "out" && row.eff === "cash"), row => row.amt));
+  o.cashMovement = roundMoney(o.cashIn - o.cashOut);
+  return o;
 }
 
 export function retailDrawer(state) {

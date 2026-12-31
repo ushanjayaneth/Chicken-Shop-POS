@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {applyCoconutCommand, buildCoconutCommand, coconutSnapshot, publicSnapshot} from '../shared/coconut/workspace.mjs';
-import {retailDrawer, retailExpenses, retailHuskingPayments, retailSaleTotals, retailView, retailWageBalance} from '../shared/coconut/retail.mjs';
+import {retailDrawer, retailExpenses, retailHuskingPayments, retailPeriod, retailSaleLines, retailSaleTotals, retailView, retailWageBalance, roundMoney} from '../shared/coconut/retail.mjs';
 import {createCoconutHandler} from '../server/coconut.js';
 import {createMonitorHandler} from '../server/monitor/handler.js';
 import {MemoryMonitorStore} from '../server/monitor/store.js';
@@ -155,6 +155,65 @@ test('Coconut wage accounting includes earned wages and earlier balances at the 
   }});
   assert.deepEqual(retailWageBalance(state,'worker','2026-11-19','2026-11-19'),{earned:1.01,paid:40,balance:-38.99});
   assert.deepEqual(retailWageBalance(state,'worker','2026-11-19'),{earned:101.01,paid:40,balance:61.01});
+});
+
+test('product profits reconcile to discounted bills including kg sales with piece costs', () => {
+  const items = [{q:1, pr:100, cost:80}, {q:2.5, pr:40, pcs:4, cost:20}, {q:2, pr:50, cost:55}];
+  for (const disc of [0, 0.01, 0.05, 13.36, 299.99, 300]) {
+    const lines = retailSaleLines({items,disc});
+    const bill = retailSaleTotals({items,disc});
+    assert.equal(roundMoney(lines.reduce((n,l) => n+l.discount,0)),disc);
+    assert.equal(roundMoney(lines.reduce((n,l) => n+l.revenue,0)),bill.r);
+    assert.equal(roundMoney(lines.reduce((n,l) => n+l.grossProfit,0)),bill.p);
+    assert.equal(lines[1].cost,80);
+    assert.ok(lines.every(line => line.revenue >= 0));
+  }
+});
+
+test('accounting distinguishes cash, profit, discounts, returns, loans and losses', () => {
+  const state = retailView({retail:{
+    s:{
+      earlier:{ts:1,pay:'Cash',items:[{q:10,pr:100,cost:20}],disc:0},
+      sale:{ts:2,pay:'Cash',items:[{q:10,pr:100,cost:80}],disc:50},
+      credit:{ts:2,pay:'Loan',items:[{q:5,pr:60,cost:70}],disc:0},
+      returned:{ts:2,pay:'Cash',items:[{q:5,pr:80,cost:70}],disc:0,ret:1},
+    },
+    pu:{paid:{ts:2,q:10,c:45,paid:true}},
+    rp:{loan:{ts:2,a:40}}, ex:{rent:{ts:2,amt:30}}, w:{spoiled:{ts:2,v:80}},
+  }});
+  const date = '2026-12-31';
+  const report = retailPeriod(state,date,date,ts => ts === 2 ? date : '2026-12-30');
+  assert.equal(report.n,2);
+  assert.equal(report.r,1250);
+  assert.equal(report.g,100);
+  assert.equal(report.net,-10);
+  assert.equal(report.returns,1);
+  assert.equal(report.lossOnBills,50);
+  assert.equal(report.cashMovement,510);
+});
+
+test('new husker earns the cost of 100 husks without paying cash until a separate settlement', () => {
+  const original = {...coconutSnapshot({}, {}), retail: {
+    dr:{float:{id:'float',ts:1,t:'in',eff:'cash',amt:3000,r:'Float'}},
+  }};
+  const batch = buildCoconutCommand(original, [
+    {type:'set',path:'retail/st/newWorker',data:{id:'newWorker',n:'නිමල්',r:'Husker',dw:0,hr:5}},
+    {type:'set',path:'retail/hk/batch',data:{id:'batch',ts:2,d:'2026-12-30',sid:'newWorker',n:100,r:5,amt:500,huskPid:'p3',huskCosted:true}},
+  ],'new-husker-batch');
+  const earned = applyCoconutCommand(original,batch).snapshot;
+  const state = retailView(earned);
+  assert.deepEqual(retailWageBalance(state,'newWorker'),{earned:500,paid:0,balance:500});
+  assert.equal(retailDrawer(state).bal,3000);
+  assert.equal(state.wp.length,0);
+  const payout = buildCoconutCommand(earned, [
+    {type:'set',path:'retail/wp/partial',data:{id:'partial',ts:3,d:'2026-12-30',sid:'newWorker',amt:200,kind:'settlement'}},
+    {type:'set',path:'retail/ex/partial',data:{id:'partial',ts:3,d:'Wages – නිමල්',cat:'Payroll',amt:200}},
+  ],'worker-partial-payment');
+  const paid = retailView(applyCoconutCommand(earned,payout).snapshot);
+  assert.deepEqual(retailWageBalance(paid,'newWorker'),{earned:500,paid:200,balance:300});
+  assert.equal(retailDrawer(paid).bal,2800);
+  assert.equal(retailExpenses(paid).length,0);
+  assert.equal(retailHuskingPayments(paid)[0].amt,200);
 });
 
 test('Coconut partial wages and full settlement reconcile drawer cash and reject a second settlement', () => {

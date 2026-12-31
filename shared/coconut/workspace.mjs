@@ -87,14 +87,15 @@ export function applyCoconutCommand(snapshot, command) {
     for (const [path, before] of Object.entries(command.expected)) {
       if (!equal(readPath(snapshot, path), before)) throw new CommitConflict('A coconut record changed on another device. The pending entry is still saved here.');
     }
-    validateDrawerCash(snapshot, command);
   }
-  return applyCloudCommit(snapshot, {id: command.id, updates: command.updates});
+  const result = applyCloudCommit(snapshot, {id: command.id, updates: command.updates});
+  if (!result.replayed) validateDrawerCash(result.snapshot, command);
+  return result;
 }
 
-function validateDrawerCash(snapshot, command) {
+function validateDrawerCash(projected, command) {
   let cashOut = 0;
-  const settlements = new Map();
+  const settlements = new Set();
   const staffIds = new Set();
   for (const [path, value] of Object.entries(command.updates)) {
     if (command.expected[path] || !value) continue;
@@ -102,19 +103,21 @@ function validateDrawerCash(snapshot, command) {
     if (!path.startsWith('retail/wp/') || !value.kind) continue;
     cashOut += value.amt;
     staffIds.add(value.sid);
-    if (value.kind === 'settlement') settlements.set(value.sid, (settlements.get(value.sid) ?? 0) + value.amt);
+    if (value.kind === 'settlement') settlements.add(value.sid);
   }
   if (!cashOut) return;
-  const state = retailView(snapshot);
+  // Check the combined result: attendance or husking in this same commit can
+  // earn wages before they are paid. The draft already includes the payments.
+  const state = retailView(projected);
   for (const id of staffIds) {
     if (!state.st.some(person => person.id === id)) throw new CommitConflict('The employee for this payment is unavailable.');
   }
-  for (const [id, amount] of settlements) {
-    if (amount > retailWageBalance(state, id).balance + 1e-7) {
+  for (const id of settlements) {
+    if (retailWageBalance(state, id).balance < -1e-7) {
       throw new CommitConflict('The outstanding wage balance changed. Review the pending payment.');
     }
   }
-  if (cashOut > retailDrawer(state).bal + 1e-7) {
+  if (retailDrawer(state).bal < -1e-7) {
     throw new CommitConflict('Available drawer cash changed. Review the pending withdrawal or wage payment.');
   }
 }

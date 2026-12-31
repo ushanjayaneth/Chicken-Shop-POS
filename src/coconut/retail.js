@@ -1,10 +1,11 @@
 import { cloneData, randomId } from "../lib/browser-compat";
 import { createCoconutAi } from "./ai.js";
+import { coconutBooks } from "./ai-data.js";
+import { prepareEntries } from "./ai-actions.js";
 import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
-  retailExpenses,
-  retailHuskingPayments,
+  retailPeriod,
   retailSaleTotals as sT,
   retailWageBalance,
   roundMoney,
@@ -92,232 +93,139 @@ function useState(state) {
 
 let aiWidget;
 
-function aiContext() {
-  const today = TD(),
-    td = sum(today, today),
-    d = drawer();
+function aiStockOptions(role) {
+  const pieces = S.p.filter(p => p.u === "pcs");
+  const assigned = pieces.filter(p => p.role === role);
+  return assigned.length ? assigned : pieces.filter(p => !p.role && roleMatch[role].test(p.n));
+}
+
+function stockLinks() {
+  return Object.fromEntries(Object.keys(roleMatch).map(role => {
+    const options = aiStockOptions(role);
+    return [role, options.length === 1 ? options[0].id : ""];
+  }));
+}
+
+function activeCart() {
+  const {r, c, t, pf} = computeCartMetrics();
   return {
-    today,
-    drawerCash: d.bal,
-    todaySummary: {
-      revenue: td.r,
-      costOfGoods: td.c,
-      grossProfit: td.g,
-      wastage: td.w,
-      expenses: td.x,
-      netProfit: td.net,
-      orders: td.n,
-    },
-    products: S.p.map((p) => ({
-      id: p.id,
-      name: p.n,
-      cat: p.cat,
-      unit: p.u,
-      sellUnit: p.sellU || p.u,
-      role: p.role || "",
-      stock: p.stock,
-      cost: p.cost,
-    })),
-    staff: S.st.map((w) => ({
-      id: w.id,
-      name: w.n,
-      role: w.r,
-      dailyWage: w.dw,
-      huskingRate: w.hr,
-      balanceOwed: wageBalance(w.id),
-    })),
-    suppliers: S.su.map((s) => ({ id: s.id, name: s.n, weOwe: owe(s.id) })),
-    customers: S.cu.map((c) => ({ id: c.id, name: c.n, loanBalance: bal(c.id) })),
+    items:cloneData(cart), customerId:cust, discount:disc, payment:pay,
+    subtotal:r, cost:c, total:t, profit:pf,
   };
 }
 
-async function aiConfirmAction(actionItem) {
-  if (!S) throw new Error("Workspace is not ready.");
-  const a = actionItem.args || {};
-  let msg = "";
-  switch (actionItem.tool) {
-    case "coconut_record_husking": {
-      const worker = S.st.find((w) => w.id === a.workerId);
-      if (!worker) throw new Error("Worker not found.");
-      const n = q(Number(a.count));
-      const r = Number(a.ratePerNut);
-      if (!(n > 0) || !(r > 0)) throw new Error("Invalid count or rate.");
-      const raw = a.rawPid ? P(a.rawPid) : findRoleProduct("unhusked");
-      const out = a.outPid ? P(a.outPid) : findRoleProduct("dehusked");
-      const husk = a.huskPid ? P(a.huskPid) : findRoleProduct("husk");
-      if (raw && raw.stock + 1e-9 < n) throw new Error(`Only ${q(raw.stock)} pcs in ${raw.n}`);
-      const rawCost = raw ? raw.cost : 0;
-      const earned = roundMoney(n * r);
-      if (raw) raw.stock = q(raw.stock - n);
-      if (out) {
-        const nextStock = q(out.stock + n);
-        if (raw && nextStock > 0) out.cost = roundCost((out.stock * out.cost + n * rawCost) / nextStock);
-        out.stock = nextStock;
-      }
-      if (husk) {
-        const nextStock = q(husk.stock + n);
-        if (nextStock > 0) husk.cost = roundCost((husk.stock * husk.cost + n * r) / nextStock);
-        husk.stock = nextStock;
-      }
-      S.hk.unshift({
-        id: uid(),
-        ts: Date.now(),
-        d: a.date || TD(),
-        sid: worker.id,
-        n,
-        r,
-        amt: earned,
-        ...(raw ? { rawPid: raw.id, rawCost } : {}),
-        ...(out ? { outPid: out.id } : {}),
-        ...(husk ? { huskPid: husk.id, huskCosted: true } : {}),
-      });
-      msg = `Husking saved for ${worker.n}`;
-      break;
-    }
-    case "coconut_record_sorting": {
-      const src = P(a.srcPid) || findRoleProduct("dehusked");
-      if (!src) throw new Error("Source dehusked product not found.");
-      const outputs = (Array.isArray(a.outputs) ? a.outputs : [])
-        .map((o) => ({ pid: o.pid, q: q(Number(o.qty)) }))
-        .filter((o) => o.pid && o.q > 0 && P(o.pid));
-      const waste = q(Number(a.wasteQty || 0));
-      const total = q(outputs.reduce((s, o) => s + o.q, 0) + waste);
-      if (!(total > 0)) throw new Error("Enter at least one sorted or rejected count.");
-      if (total > src.stock + 1e-9) throw new Error(`Only ${q(src.stock)} pcs in ${src.n}`);
-      const ts = Date.now(),
-        srcCost = src.cost;
-      src.stock = q(src.stock - total);
-      for (const entry of outputs) {
-        const target = P(entry.pid);
-        const nextStock = q(target.stock + entry.q);
-        if (nextStock > 0) target.cost = roundCost((target.stock * target.cost + entry.q * srcCost) / nextStock);
-        target.stock = nextStock;
-      }
-      if (waste > 0) {
-        S.w.unshift({
-          id: uid(),
-          ts,
-          pid: src.id,
-          n: src.n,
-          q: waste,
-          v: roundMoney(waste * srcCost),
-          r: a.wasteReason || "Spoiled",
-          m: "Sorting batch",
-        });
-      }
-      S.sr = S.sr || [];
-      S.sr.unshift({
-        id: uid(),
-        ts,
-        d: a.date || TD(),
-        srcPid: src.id,
-        total,
-        outputs,
-        waste,
-        ...(waste > 0 ? { wasteReason: a.wasteReason || "Spoiled" } : {}),
-      });
-      msg = `Sorted ${q(total)} pcs from ${src.n}`;
-      break;
-    }
-    case "coconut_add_stock": {
-      const p = P(a.pid);
-      if (!p) throw new Error("Product not found.");
-      const qty = q(Number(a.qty));
-      const c = Number(a.unitCost);
-      if (!(qty > 0) || c < 0) throw new Error("Invalid quantity or cost.");
-      const sid = a.supplierId || "";
-      p.cost = roundCost((p.stock * p.cost + qty * c) / (p.stock + qty));
-      p.stock = q(p.stock + qty);
-      S.pu.unshift({
-        id: uid(),
-        ts: Date.now(),
-        sid,
-        pid: p.id,
-        n: p.n,
-        u: p.u,
-        q: qty,
-        c,
-        paid: Boolean(a.paid) || !sid,
-      });
-      msg = `${p.n} added to stock`;
-      break;
-    }
-    case "coconut_pay_worker": {
-      const worker = S.st.find((w) => w.id === a.workerId);
-      if (!worker) throw new Error("Worker not found.");
-      const amt = roundMoney(Number(a.amount));
-      const kind = a.kind === "advance" ? "advance" : "settlement";
-      const err = wagePaymentError({ sid: worker.id, a: amt, kind });
-      if (err) throw new Error(err);
-      const id = uid(),
-        ts = Date.now();
-      S.wp.unshift({ id, ts, d: dk(ts), sid: worker.id, amt, kind });
-      S.ex.unshift({ id, ts, d: (kind === "advance" ? "Advance" : "Wages") + " – " + worker.n, cat: "Payroll", amt });
-      msg = `Rs. ${f(amt)} paid to ${worker.n}`;
-      break;
-    }
-    case "coconut_record_expense": {
-      const amt = roundMoney(Number(a.amount));
-      const d = String(a.description || "").trim();
-      if (!d || !(amt > 0)) throw new Error("Enter description and amount.");
-      S.ex.unshift({ id: uid(), ts: Date.now(), d, cat: a.category || "Other", amt });
-      msg = `Expense saved: ${d}`;
-      break;
-    }
-    case "coconut_record_wastage": {
-      const p = P(a.pid);
-      const qty = q(Number(a.qty));
-      if (!p || !(qty > 0) || qty > p.stock + 1e-9) throw new Error("Check product stock for wastage.");
-      p.stock = q(p.stock - qty);
-      S.w.unshift({
-        id: uid(),
-        ts: Date.now(),
-        pid: p.id,
-        n: p.n,
-        q: qty,
-        v: roundMoney(qty * p.cost),
-        r: a.reason || "Spoiled",
-        m: "",
-      });
-      msg = `Wastage recorded for ${p.n}`;
-      break;
-    }
-    case "coconut_drawer_movement": {
-      const amt = roundMoney(Number(a.amount));
-      const t = a.direction === "in" ? "in" : "out";
-      const eff = a.effect || (t === "in" ? "cash" : "cash");
-      if (!(amt > 0)) throw new Error("Enter a positive amount.");
-      if (t === "out" && amt > drawer().bal + 1e-7) throw new Error("Not enough cash in drawer.");
-      const id = uid(),
-        ts = Date.now(),
-        r = String(a.reason || "").trim() || "AI entry";
-      S.dr.unshift({ id, ts, t, amt, r, eff, ...(a.note ? { note: String(a.note) } : {}) });
-      if (t === "out" && eff === "profit") S.ex.unshift({ id, ts, d: r, cat: "Drawer", amt });
-      if (t === "in" && eff === "income") S.oi.unshift({ id, ts, d: r, amt });
-      msg = `Drawer ${t === "in" ? "deposit" : "withdrawal"} saved`;
-      break;
-    }
-    default:
-      throw new Error("Unsupported AI action.");
+function aiBooks() {
+  const snapshot = baseline;
+  const books = coconutBooks(S, {
+    today:TD(), day:dk, screen:tab, pages:Object.fromEntries(NAV),
+    settings:{darkTheme:isDarkTheme(), sound:soundEnabled(), textSize},
+    cart:activeCart(),
+    links:stockLinks(), balance:bal, owed:owe,
+  });
+  books.context.dehuskedOptions = aiStockOptions("dehusked").map(p => ({id:p.id,name:p.n}));
+  if (tab === "ac") books.context.visiblePeriod = {from:AR.a, to:AR.b};
+  if (tab === "ov") books.context.visiblePeriod = {from:ovStart(), to:TD()};
+  if (tab === "hr") books.context.workDate = hrD;
+  if (W || SO || ed) {
+    // Describe the current step without sending text input, photos or phone numbers.
+    books.context.openForm = {
+      title:W ? F[W.k].t : SO ? "Add to order" : ed.nw ? "Add product" : "Edit product",
+      step:$("#v .md h3")?.textContent,
+      fields:Array.from(document.querySelectorAll("#v .md label"), label => label.textContent),
+      next:$("#v .md .b")?.textContent,
+    };
   }
-  if (!(await save())) throw new Error("Could not save changes.");
-  draw();
-  toast(msg);
+  return {...books, prepare(calls, userMessages) {
+    if ((snapshot !== baseline && JSON.stringify(snapshot) !== JSON.stringify(baseline)) || books.context.today !== TD())
+      throw new Error("Workspace data changed. Ask the user to repeat their request.");
+    return aiPlan(calls, books.context.currentCart, books.context.dehuskedOptions, userMessages);
+  }};
+}
+
+function preferencePlan(args) {
+  const steps = [];
+  if (args.darkTheme !== undefined) steps.push({title:"Theme", detail:args.darkTheme ? "Dark" : "Light"});
+  if (args.sound !== undefined) steps.push({title:"Button sounds", detail:args.sound ? "On" : "Off"});
+  if (args.textSize !== undefined) steps.push({title:"Text size", detail:args.textSize + "%"});
+  if (!steps.length) throw new Error("Select display or sound changes.");
+  return {steps, commit() {
+    if (args.darkTheme !== undefined && args.darkTheme !== isDarkTheme()) theme();
+    if (args.sound !== undefined) setSoundEnabled(args.sound);
+    if (args.textSize !== undefined) setTextSize(args.textSize);
+  }};
+}
+
+function aiPlan(calls, currentCart, dehuskedOptions, userMessages) {
+  if (saving) throw new Error("Wait for the current save to finish.");
+  if (calls.some(c => c.tool === "coconut_preferences")) {
+    if (calls.length !== 1) throw new Error("Change device settings separately from ledger entries.");
+    return preferencePlan(calls[0].args);
+  }
+  const today = TD();
+  const plan = prepareEntries(baseline, calls, {
+    today, forms:F, links:stockLinks(), createBill, returnBill, owed:owe, balance:bal, wagePaymentError, currentCart,
+    dehuskedOptions, userMessages,
+  });
+  const before = baseline;
+  let committed = false;
+  return {
+    steps:plan.steps,
+    cashChange:plan.cashChange,
+    async commit() {
+      if (saving || committed) throw new Error("This plan is already being saved.");
+      if (W || SO || ed) throw new Error("Finish or close the open form first.");
+      if (plan.consumesCart && JSON.stringify(currentCart) !== JSON.stringify(activeCart()))
+        throw new Error("The bill changed. Please repeat your request.");
+      if (today !== TD() || JSON.stringify(before) !== JSON.stringify(S))
+        throw new Error("The records changed. Please repeat your request.");
+      saving = true;
+      try {
+        const saved = await store(before, plan.state, {requireUnchanged:true});
+        committed = true;
+        latest = saved;
+        useState(saved);
+        if (plan.consumesCart) {
+          cart = [];
+          disc = 0;
+          cust = "";
+          pay = "Cash";
+        }
+      } finally {
+        saving = false;
+      }
+      draw();
+      toast("Saved · " + plan.steps.length);
+    },
+  };
+}
+
+function aiShortcut({screen, saleId, steps = []}) {
+  const page = NAV.find(([key]) => key === screen);
+  const sale = saleId && S.s.find(s => s.id === saleId);
+  if (!page || (saleId && (!sale || screen !== "sl"))) throw new Error("Check the destination or receipt.");
+  return {
+    screen, steps,
+    label:sale ? "Receipt #" + sale.no : page[1],
+    open() {
+      if (saving || ((W || SO || ed) && (tab !== screen || sale))) {
+        toast("Finish or close the open form first.");
+        return false;
+      }
+      if (sale) openReceipt(S.s.find(s => s.id === saleId));
+      else if (!W && !SO && !ed) navigate(screen);
+      return true;
+    },
+  };
 }
 
 export function renderRetail(state, persist) {
   store = persist;
   useState(state);
   draw();
-  if (!aiWidget) {
-    aiWidget = createCoconutAi({
-      getContext: aiContext,
-      onConfirmAction: aiConfirmAction,
-      onToast: (message) => toast(message),
-    });
+  if (!demoMode && !aiWidget) {
+    aiWidget = createCoconutAi({getBooks:aiBooks, shortcut:aiShortcut});
   }
 }
-
 export function retailUpdateBlocker() {
   if (saving) return "Wait for the current save to finish, then try again.";
   if (SO || W || ed || $("#ccReceipt[open], #ccInstallHelp[open]"))
@@ -431,7 +339,7 @@ const P = (id) => S.p.find((p) => p.id == id),
 const roleMatch = {
   unhusked: /unhusk|raw|ලෙලි\s*සහිත/i,
   dehusked: /dehusk|peeled|ලෙලි\s*ගැසූ|ලෙලි\s*ගහපු/i,
-  husk: /^coconut husk$|husk(?!.*chip)|ලෙලි$/i,
+  husk: /\bhusks?\b(?!.*chip)|ලෙලි$/i,
   large: /large|ලොකු/i,
   small: /small|පොඩි/i,
   dc: /\bdc\b/i,
@@ -440,48 +348,22 @@ const findRoleProduct = (role) =>
   S.p.find((p) => p.role === role) ||
   S.p.find((p) => roleMatch[role]?.test(p.n)) ||
   null;
-const ok = () => S.s.filter((s) => !s.ret),
-  inR = (t, a, b) => {
-    const k = dk(t);
-    return k >= a && k <= b;
-  };
-const bal = (id) =>
-  ok()
+const inR = (t, a, b) => {
+  const k = dk(t);
+  return k >= a && k <= b;
+};
+const bal = (id, state = S) =>
+  state.s.filter(s => !s.ret)
     .filter((s) => s.cid == id && s.pay == "Loan")
     .reduce((a, s) => a + sT(s).r, 0) -
-  S.rp.filter((r) => r.cid == id).reduce((a, r) => a + r.a, 0);
-const owe = (id) =>
-  S.pu
+  state.rp.filter((r) => r.cid == id).reduce((a, r) => a + r.a, 0);
+const owe = (id, state = S) =>
+  state.pu
     .filter((u) => u.sid == id && !u.paid)
     .reduce((a, u) => a + roundMoney(u.q * u.c), 0) -
-  S.sp.filter((x) => x.sid == id).reduce((a, x) => a + x.a, 0);
+  state.sp.filter((x) => x.sid == id).reduce((a, x) => a + x.a, 0);
 function sum(a, b) {
-  const o = { r: 0, c: 0, n: 0, w: 0, x: 0, hkPaid: 0, by: { Cash: 0, Loan: 0 } };
-  ok()
-    .filter((s) => inR(s.ts, a, b))
-    .forEach((s) => {
-      const t = sT(s);
-      o.r = roundMoney(o.r + t.r);
-      o.c = roundMoney(o.c + t.c);
-      o.n++;
-      o.by[s.pay] = roundMoney((o.by[s.pay] || 0) + t.r);
-    });
-  S.w.filter((w) => inR(w.ts, a, b)).forEach((w) => (o.w = roundMoney(o.w + w.v)));
-  o.expenses = retailExpenses(S).filter((expense) => {
-    const date = expense.payrollDate ?? dk(expense.ts);
-    return date >= a && date <= b;
-  });
-  o.huskingPayments = retailHuskingPayments(S).filter((payment) => {
-    const date = payment.payrollDate ?? dk(payment.ts);
-    return date >= a && date <= b;
-  });
-  o.x = roundMoney(o.expenses.reduce((total, expense) => total + expense.amt, 0));
-  o.hkPaid = roundMoney(o.huskingPayments.reduce((total, payment) => total + payment.amt, 0));
-  o.oi = 0;
-  S.oi.filter((e) => inR(e.ts, a, b)).forEach((e) => (o.oi = roundMoney(o.oi + e.amt)));
-  o.g = roundMoney(o.r - o.c);
-  o.net = roundMoney(o.g - o.w - o.x + o.oi);
-  return o;
+  return retailPeriod(S, a, b, dk);
 }
 const st = (l, v, c) =>
   `<div class="st"><small>${l}</small><b class="${c || ""}">${v}</b></div>`;
@@ -586,6 +468,7 @@ function draw() {
     $("#v"),
     VW[tab](title, date) + (ed ? modal() : "") + (W ? wzM() : "") + (SO ? saleM() : ""),
   );
+  aiWidget?.renderGuide(tab);
   if (SO) {
     const i = $("#sp_");
     if (i) {
@@ -1108,11 +991,11 @@ async function resume(id) {
   hel = 0;
   draw();
 }
-async function charge(printReceipt = false) {
-  if (!cart.length) return toast("Cart is empty");
-  if (pay == "Loan" && !cust) return toast("Choose a customer for a loan sale");
+function createBill(state, {cart, pay, cust, mode, disc}) {
+  if (!cart.length) throw new Error("Cart is empty");
+  if (pay == "Loan" && !cust) throw new Error("Choose a customer for a loan sale");
   for (const l of cart) {
-    const p = P(l.pid);
+    const p = state.p.find(p => p.id === l.pid);
     const dual = isPcsToKg(p);
     if (
       !p ||
@@ -1122,22 +1005,22 @@ async function charge(printReceipt = false) {
       l.pr < 0 ||
       (dual && (!Number.isFinite(l.pcs) || !(l.pcs > 0)))
     )
-      return toast(dual ? "Check the weight, coconut count and price" : "Check the product quantity and price");
+      throw new Error(dual ? "Check the weight, coconut count and price" : "Check the product quantity and price");
     if (
       cart.filter((x) => x.pid == l.pid).reduce((a, x) => a + (x.pcs ?? x.q), 0) >
       p.stock + 1e-9
     )
-      return toast("Not enough stock: " + p.n);
+      throw new Error("Not enough stock: " + p.n);
   }
   const subtotal = roundMoney(cart.reduce((total, line) => total + roundMoney(line.q * line.pr), 0));
   if (!Number.isFinite(disc) || disc < 0 || disc > subtotal + 1e-6)
-    return toast("Check the discount");
+    throw new Error("Check the discount");
   const s = {
     id: uid(),
-    no: ++S.no,
+    no: ++state.no,
     ts: Date.now(),
     items: cart.map((l) => {
-      const p = P(l.pid);
+      const p = state.p.find(p => p.id === l.pid);
       const dual = isPcsToKg(p);
       return {
         pid: p.id,
@@ -1155,10 +1038,20 @@ async function charge(printReceipt = false) {
     mode,
   };
   s.items.forEach((i) => {
-    const p = P(i.pid);
+    const p = state.p.find(p => p.id === i.pid);
     p.stock = q(p.stock - (i.pcs ?? i.q));
   });
-  S.s.unshift(s);
+  state.s.unshift(s);
+  return s;
+}
+
+async function charge(printReceipt = false) {
+  let s;
+  try {
+    s = createBill(S, {cart, pay, cust, mode, disc});
+  } catch (error) {
+    return toast(error.message);
+  }
   if (!(await save())) return;
   const t = sT(s);
   cart = [];
@@ -1211,14 +1104,19 @@ function vSl() {
     }),
   )}</div>`;
 }
-async function ret(id) {
-  const s = S.s.find((x) => x.id == id);
+function returnBill(state, id) {
+  const s = state.s.find((x) => x.id == id);
   if (!s || s.ret) return;
   s.ret = 1;
   s.items.forEach((i) => {
-    const p = P(i.pid);
+    const p = state.p.find(p => p.id === i.pid);
     if (p) p.stock = q(p.stock + (i.pcs ?? i.q));
   });
+  return s;
+}
+async function ret(id) {
+  const s = returnBill(S, id);
+  if (!s) return;
   if (!(await save())) return;
   draw();
   toast("Bill #" + s.no + " returned – stock restored");
@@ -1793,27 +1691,7 @@ function accountingStaffPayments(worker) {
 }
 
 function vAc() {
-  const o = sum(AR.a, AR.b),
-    rin = S.rp
-      .filter((r) => inR(r.ts, AR.a, AR.b))
-      .reduce((a, r) => a + r.a, 0);
-  const pout =
-    S.pu
-      .filter(
-        (u) =>
-          (u.paid && u.sid && inR(u.ts, AR.a, AR.b)) ||
-          (u.paid && !u.sid && inR(u.ts, AR.a, AR.b)),
-      )
-      .reduce((a, u) => a + u.q * u.c, 0) +
-    S.sp.filter((x) => inR(x.ts, AR.a, AR.b)).reduce((a, x) => a + x.a, 0);
-  const dI = S.dr
-      .filter((d) => d.t == "in" && inR(d.ts, AR.a, AR.b))
-      .reduce((a, d) => a + d.amt, 0),
-    dO = S.dr
-      .filter((d) => d.t == "out" && d.eff == "cash" && inR(d.ts, AR.a, AR.b))
-      .reduce((a, d) => a + d.amt, 0),
-    cin = o.by.Cash + rin + dI,
-    cout = pout + o.x + dO;
+  const o = sum(AR.a, AR.b);
   const ee = o.expenses.sort((a, b) => b.ts - a.ts);
   const wages = roundMoney(
     ee.filter((expense) => expense.cat === "Payroll")
@@ -1840,7 +1718,7 @@ function vAc() {
     })}`,
   )}</div></div>
  <div class="grid">${st("Revenue", "Rs. " + f(o.r))}${st("Cost of goods sold", "Rs. " + f(o.c))}${st("Gross profit", "Rs. " + sg(o.g), cl(o.g))}${st("Wastage loss", "Rs. " + f(o.w))}${st("Other expenses", "Rs. " + f(roundMoney(o.x - wages)))}${st("Staff wages paid", "Rs. " + f(wages))}${hkPaid > 0 ? st("Husking paid (in Husk stock)", "Rs. " + f(hkPaid)) : ""}${st("Other income", "Rs. " + f(o.oi))}${st("Net profit", "Rs. " + sg(o.net), cl(o.net))}</div>
- <div class="grid">${st("Cash book – money in", "Rs. " + f(cin))}${st("Cash book – money out", "Rs. " + f(roundMoney(cout + hkPaid)))}${st("Net cash movement", "Rs. " + sg(roundMoney(cin - cout - hkPaid)), cl(roundMoney(cin - cout - hkPaid)))}${st("Sales on loan (not yet received)", "Rs. " + f(o.by.Loan))}</div>
+ <div class="grid">${st("Cash book – money in", "Rs. " + f(o.cashIn))}${st("Cash book – money out", "Rs. " + f(o.cashOut))}${st("Net cash movement", "Rs. " + sg(o.cashMovement), cl(o.cashMovement))}${st("Sales on loan (not yet received)", "Rs. " + f(o.by.Loan))}</div>
  ${accountingPayroll(AR.a, AR.b)}
  <div class="card"><h3>Expenses</h3><div class="row">${inp("xd", "Description")}${sel(
    "xc",
@@ -2214,16 +2092,16 @@ F.dr = {
       },
     },
   ],
-  done: (d) => {
-    if (d.t === "out" && d.amt > drawer().bal + 1e-9)
+  done: (d, state = S) => {
+    if (d.t === "out" && d.amt > retailDrawer(state).bal + 1e-9)
       return toast("Check available drawer cash");
     const id = uid(),
       ts = Date.now();
-    S.dr.unshift({id, ts, t:d.t, amt:d.amt, r:d.r, eff:d.e, ...(d.note && {note:d.note})});
+    state.dr.unshift({id, ts, t:d.t, amt:d.amt, r:d.r, eff:d.e, ...(d.note && {note:d.note})});
     if (d.t == "out" && d.e == "profit")
-      S.ex.unshift({ id, ts, d: d.r, cat: "Drawer", amt: d.amt });
+      state.ex.unshift({ id, ts, d: d.r, cat: "Drawer", amt: d.amt });
     if (d.t == "in" && d.e == "income")
-      S.oi.unshift({ id, ts, d: d.r, amt: d.amt });
+      state.oi.unshift({ id, ts, d: d.r, amt: d.amt });
     return d.t == "in"
       ? "Rs. " + f(d.amt) + " put in the drawer"
       : "Rs. " +
@@ -2286,11 +2164,11 @@ F.wa = {
       },
     },
   ],
-  done: (d) => {
-    const p = P(d.p);
+  done: (d, state = S) => {
+    const p = state.p.find(p => p.id === d.p);
     if (d.q > p.stock) return toast("Check available stock");
     p.stock = q(p.stock - d.q);
-    S.w.unshift({
+    state.w.unshift({
       id: uid(),
       ts: Date.now(),
       pid: p.id,
@@ -2400,11 +2278,11 @@ F.pc = {
       },
     },
   ],
-  done: (d) => {
-    const p = P(d.p);
+  done: (d, state = S) => {
+    const p = state.p.find(p => p.id === d.p);
     p.cost = roundCost((p.stock * p.cost + d.q * d.c) / (p.stock + d.q));
     p.stock = q(p.stock + d.q);
-    S.pu.unshift({
+    state.pu.unshift({
       id: uid(),
       ts: Date.now(),
       sid: d.s,
@@ -2603,13 +2481,13 @@ F.hk = {
       },
     },
   ],
-  done: (d) => {
-    const x = x_(),
+  done: (d, state = S) => {
+    const x = state.st.find(w => w.id === d.sid),
       date = d.d || hrD,
       earned = roundMoney(d.n * d.r),
-      raw = d.rawPid ? P(d.rawPid) : null,
-      out = d.outPid ? P(d.outPid) : null,
-      husk = d.huskPid ? P(d.huskPid) : null;
+      raw = d.rawPid ? state.p.find(p => p.id === d.rawPid) : null,
+      out = d.outPid ? state.p.find(p => p.id === d.outPid) : null,
+      husk = d.huskPid ? state.p.find(p => p.id === d.huskPid) : null;
     if (raw && raw.stock + 1e-9 < d.n) {
       toast(`Only ${q(raw.stock)} pcs in ${raw.n}`);
       return;
@@ -2630,7 +2508,7 @@ F.hk = {
       }
       husk.stock = nextStock;
     }
-    S.hk.unshift({
+    state.hk.unshift({
       id: uid(),
       ts: Date.now(),
       d: date,
@@ -2764,8 +2642,8 @@ F.sr = {
       },
     },
   ],
-  done: (d) => {
-    const src = P(d.srcPid);
+  done: (d, state = S) => {
+    const src = state.p.find(p => p.id === d.srcPid);
     if (!src || d.total > src.stock + 1e-9) {
       toast("Check available source stock");
       return;
@@ -2777,7 +2655,7 @@ F.sr = {
         .map(([pid, qty]) => ({ pid, q: q(qty) }));
     src.stock = q(src.stock - d.total);
     for (const entry of outputs) {
-      const target = P(entry.pid);
+      const target = state.p.find(p => p.id === entry.pid);
       if (!target) continue;
       const nextStock = q(target.stock + entry.q);
       if (nextStock > 0) {
@@ -2786,7 +2664,7 @@ F.sr = {
       target.stock = nextStock;
     }
     if (d.waste > 0) {
-      S.w.unshift({
+      state.w.unshift({
         id: uid(),
         ts,
         pid: src.id,
@@ -2797,8 +2675,8 @@ F.sr = {
         m: "Sorting batch",
       });
     }
-    S.sr = S.sr || [];
-    S.sr.unshift({
+    state.sr = state.sr || [];
+    state.sr.unshift({
       id: uid(),
       ts,
       d: d.d || hrD,
@@ -2853,25 +2731,25 @@ F.pw = {
       },
     },
   ],
-  done: (d) => {
-    const error = wagePaymentError(d);
+  done: (d, state = S) => {
+    const error = wagePaymentError(d, state);
     if (error) {
       toast(error);
       return;
     }
-    const x = x_(),
+    const x = state.st.find(w => w.id === d.sid),
       id = uid(),
       ts = Date.now();
-    S.wp.unshift({ id, ts, d: dk(ts), sid: x.id, amt: d.a, kind: d.kind });
-    S.ex.unshift({ id, ts, d: (d.kind === "advance" ? "Advance" : "Wages") + " – " + x.n, cat: "Payroll", amt: d.a });
+    state.wp.unshift({ id, ts, d: dk(ts), sid: x.id, amt: d.a, kind: d.kind });
+    state.ex.unshift({ id, ts, d: (d.kind === "advance" ? "Advance" : "Wages") + " – " + x.n, cat: "Payroll", amt: d.a });
     return "Rs. " + f(d.a) + " paid to " + x.n;
   },
 };
 
-function wagePaymentError(payment) {
+function wagePaymentError(payment, state = S) {
   if (!(payment.a > 0)) return "Enter an amount greater than zero.";
-  if (payment.kind === "settlement" && payment.a > wageBalance(payment.sid)) return "Payment exceeds the balance owed.";
-  if (payment.a > drawer().bal + 1e-7) return "Only Rs. " + f(Math.max(0, drawer().bal)) + " is in the drawer.";
+  if (payment.kind === "settlement" && payment.a > retailWageBalance(state, payment.sid).balance) return "Payment exceeds the balance owed.";
+  if (payment.a > retailDrawer(state).bal + 1e-7) return "Only Rs. " + f(Math.max(0, retailDrawer(state).bal)) + " is in the drawer.";
   return "";
 }
 

@@ -157,7 +157,7 @@ function refreshDisplay(state) {
   refreshRetail(retailView(snapshot));
 }
 
-async function persistRetail(before, after) {
+async function persistRetail(before, after, {requireUnchanged = false} = {}) {
   if (!signedIn) throw new Error("Sign in before saving an entry.");
   if (!offlineAccessAllowed()) throw new Error(lockedMessage);
   const operations = retailOperations(before, after);
@@ -172,7 +172,7 @@ async function persistRetail(before, after) {
     const changed = new Set(
       retailOperations(before, current).map((operation) => operation.path),
     );
-    if (operations.some((operation) => changed.has(operation.path))) {
+    if ((requireUnchanged && changed.size) || operations.some((operation) => changed.has(operation.path))) {
       throw new Error(
         "This record changed on another device. Reopen the screen and review the latest data.",
       );

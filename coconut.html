@@ -68,6 +68,12 @@
         </div>
         <div id="ccTools" class="connection-tools">
           <span id="ccConnection" role="status">Opening workspace…</span>
+          <button type="button" id="ccAiToggle" class="b" aria-label="Forma AI" aria-controls="ccAiPanel" aria-expanded="false" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+              <path d="m10 3 2.5 7L20 13l-7.5 2.5L10 23l-2.5-7.5L1 13l6.5-3Z M19 1l1.2 3.8L24 6l-3.8 1.2L19 11l-1.2-3.8L14 6l3.8-1.2Z"/>
+            </svg>
+            Forma AI
+          </button>
           <button type="button" id="ccWorkspaceUpdate" class="b" aria-haspopup="dialog" hidden>
             Update available
           </button>
@@ -85,6 +91,7 @@
         </div>
         <div id="v"></div>
       </main>
+      <section id="ccAiPanel" class="cc-ai-drawer" role="dialog" aria-label="Forma AI" hidden></section>
     </div>
     <section id="ccGate" class="workspace-gate" aria-label="Coconut sign-in">
       <svg width="0" height="0" class="login-icons" aria-hidden="true">

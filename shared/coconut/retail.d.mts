@@ -97,6 +97,15 @@ export function roundMoney(value: number): number;
 export function roundQuantity(value: number): number;
 export function retailView(snapshot: Record<string, unknown>): RetailState;
 export function retailSaleTotals(sale: Pick<RetailSale, 'items' | 'disc'>): { r: number; c: number; p: number };
+export function retailSaleLines(sale: Pick<RetailSale, 'items' | 'disc'>): {
+  beforeDiscount: number; discount: number; revenue: number; cost: number; grossProfit: number;
+}[];
+export function retailPeriod(state: RetailState, from: string, to: string, day: (timestamp: number) => string): {
+  r: number; c: number; n: number; g: number; w: number; x: number; hkPaid: number; oi: number; net: number;
+  by: { Cash: number; Loan: number }; expenses: RetailExpense[]; huskingPayments: RetailExpense[];
+  cashIn: number; cashOut: number; cashMovement: number; discount: number; returns: number;
+  lossBills: number; lossOnBills: number; zeroCostLines: number;
+};
 export function retailWageBalance(state: WageLedger, workerId: string, asOf?: string, from?: string): { earned: number; paid: number; balance: number };
 export function retailExpenses(state: Pick<RetailState, 'wp' | 'ex' | 'st' | 'at' | 'hk'>): RetailExpense[];
 export function retailHuskingPayments(state: Pick<RetailState, 'wp' | 'ex' | 'st' | 'at' | 'hk'>): RetailExpense[];
