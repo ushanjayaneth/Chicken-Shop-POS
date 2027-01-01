@@ -1,4 +1,4 @@
-import {play, soundEnabled, soundReady} from './lib/sound';
+import {installSoundRecovery, play, prepareSound, soundEnabled} from './lib/sound';
 
 const readyScreen = '#root .login-page, #root .app, #root .boot-error, #ccLogin:not([hidden]), #ccWorkspace:not([hidden]), .offline-access-screen:not([hidden])';
 
@@ -18,23 +18,41 @@ function waitForWorkspace() {
   });
 }
 
-async function playOpeningSound(loader: HTMLElement) {
+function playOpeningSound(loader: HTMLElement, onTap: () => void) {
   const hint = loader.querySelector<HTMLButtonElement>('#ldh');
-  const audioAvailable = window.AudioContext || (window as Window & {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
-  if (!hint || !audioAvailable || !soundEnabled()) return;
-  const ready = navigator.userActivation?.hasBeenActive && await soundReady();
-  if (loader.classList.contains('out') || !soundEnabled()) return;
-  if (ready) {
-    play('intro');
-    return;
-  }
-  hint.hidden = false;
-  const activate = () => {
-    if (hint.hidden) return;
+  if (!hint || !soundEnabled() || !('AudioContext' in window || 'webkitAudioContext' in window)) return;
+  let ctx: AudioContext | undefined;
+  let finished = false;
+  const stop = () => {
+    finished = true;
     hint.hidden = true;
+    ctx?.removeEventListener('statechange', start);
+    loader.removeEventListener('touchend', activate);
+    loader.removeEventListener('click', activate);
+    document.removeEventListener('visibilitychange', activate);
+  };
+  const start = () => {
+    if (finished || document.hidden || ctx?.state !== 'running') return;
+    stop();
     play('intro');
   };
-  loader.addEventListener('click', activate, {once: true});
+  const activate = (event?: Event) => {
+    if (finished || document.hidden) return;
+    if (event?.type === 'touchend' || event?.type === 'click') onTap();
+    const current = prepareSound();
+    if (current !== ctx) {
+      ctx?.removeEventListener('statechange', start);
+      ctx = current;
+      ctx?.addEventListener('statechange', start);
+    }
+    hint.hidden = ctx?.state === 'running';
+    start();
+  };
+  loader.addEventListener('touchend', activate, {passive:true});
+  loader.addEventListener('click', activate);
+  document.addEventListener('visibilitychange', activate);
+  activate();
+  return stop;
 }
 
 async function showFormaOpening() {
@@ -44,12 +62,21 @@ async function showFormaOpening() {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ready = waitForWorkspace();
   loader.classList.add('opening');
-  void playOpeningSound(loader);
-  await Promise.all([ready, delay(reduced ? 160 : 1850)]);
+  let tappedAt = 0;
+  const stopListening = playOpeningSound(loader, () => { tappedAt ||= performance.now(); });
+  const needsTap = loader.querySelector('#ldh:not([hidden])');
+  await Promise.all([ready, delay(reduced && !needsTap ? 160 : 1850)]);
+  // Even a tap near the end of the animation gets a chance to start audio.
+  if (tappedAt) {
+    const remaining = 900 - (performance.now() - tappedAt);
+    if (remaining > 0) await delay(remaining);
+  }
+  stopListening?.();
   document.dispatchEvent(new Event('forma-opening-done'));
   loader.classList.add('out');
   await delay(reduced ? 0 : 480);
   loader.remove();
 }
 
+installSoundRecovery();
 void showFormaOpening();

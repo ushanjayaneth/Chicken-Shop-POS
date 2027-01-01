@@ -16,6 +16,7 @@ let noiseBuffer: AudioBuffer | undefined;
 let lastAt = -Infinity;
 let lastPriority = 0;
 let enabledInMemory: boolean | undefined;
+let waiting: {name: SoundName; at: number} | undefined;
 
 export function soundEnabled() {
   if (enabledInMemory !== undefined) return enabledInMemory;
@@ -27,6 +28,15 @@ export function setSoundEnabled(on: boolean) {
     localStorage.setItem(key, on ? '1' : '0');
     enabledInMemory = undefined;
   } catch { enabledInMemory = on; }
+  if (!on) {
+    waiting = undefined;
+    lastAt = -Infinity;
+    const previous = context;
+    context = undefined;
+    output = undefined;
+    noiseBuffer = undefined;
+    if (previous) void previous.close().catch(() => {});
+  }
   window.dispatchEvent(new Event(preferenceEvent));
   if (on) play('success');
 }
@@ -43,29 +53,52 @@ export function subscribeToSound(changed: () => void) {
   };
 }
 
+function flushSound(ctx: AudioContext) {
+  if (ctx !== context || ctx.state !== 'running' || !waiting) return;
+  const requested = waiting;
+  waiting = undefined;
+  if (performance.now() - requested.at < 1500) play(requested.name);
+}
+
 function audio() {
-  if (!context) {
+  if (!context || context.state === 'closed') {
     const Context = window.AudioContext ?? (window as Window & {webkitAudioContext?: typeof AudioContext}).webkitAudioContext;
-    if (!Context || navigator.userActivation?.hasBeenActive === false) return;
-    context = new Context();
-    const master = context.createGain();
-    const limiter = context.createDynamicsCompressor();
+    if (!Context) return;
+    const ctx = new Context();
+    const master = ctx.createGain();
+    const limiter = ctx.createDynamicsCompressor();
     master.gain.value = .9;
     master.connect(limiter);
-    limiter.connect(context.destination);
+    limiter.connect(ctx.destination);
+    ctx.addEventListener('statechange', () => flushSound(ctx));
+    context = ctx;
+    noiseBuffer = undefined;
     output = master;
   }
   return context;
 }
 
-/** Resolves true once the browser allows audio (it may require a tap first). */
-export async function soundReady() {
+/** Call resume synchronously in the gesture, including after an iOS interruption. */
+export function prepareSound() {
   try {
-    const ctx = soundEnabled() ? audio() : undefined;
-    if (!ctx) return false;
-    if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise(done => setTimeout(done, 120))]);
-    return ctx.state === 'running';
-  } catch { return false; }
+    if (!soundEnabled() || document.hidden) return;
+    const ctx = audio();
+    if (ctx && ctx.state !== 'running') void ctx.resume().then(() => flushSound(ctx)).catch(() => {});
+    return ctx;
+  } catch { return undefined; }
+}
+
+/** The shared entry point runs once per document, on both POS screens. */
+export function installSoundRecovery() {
+  const restore = () => {
+    if (document.hidden) waiting = undefined;
+    else if (context && context.state !== 'running') prepareSound();
+  };
+  document.addEventListener('visibilitychange', restore);
+  window.addEventListener('pageshow', restore);
+  // A touchscreen tap may never produce a click, e.g. when a control is redrawn.
+  document.addEventListener('touchend', restore, {capture:true, passive:true});
+  document.addEventListener('keydown', restore, {capture:true, passive:true});
 }
 
 function envelope(ctx: AudioContext, start: number, length: number, volume: number, attack: number) {
@@ -146,21 +179,20 @@ const sounds: Record<SoundName, () => void> = {
 };
 
 export function play(name: SoundName) {
-  if (!soundEnabled()) return;
+  if (!soundEnabled() || document.hidden) return;
   const now = performance.now();
   const rank = priority[name];
   // One action makes one sound: the most meaningful one wins.
   if ((now - lastAt < 150 && rank < lastPriority) || (now - lastAt < 45 && rank === lastPriority)) return;
   try {
-    const ctx = audio();
+    const ctx = prepareSound();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().then(() => {
-        if (ctx.state === 'running' && performance.now() - now < 150) play(name);
-      }).catch(() => {});
+    if (ctx.state !== 'running') {
+      // Coalesce events during slow device startup. Never replay a backlog.
+      if (!waiting || now - waiting.at >= 150 || rank >= priority[waiting.name]) waiting = {name, at:now};
       return;
     }
-    if (ctx.state !== 'running') return;
+    waiting = undefined;
     lastAt = now;
     lastPriority = rank;
     sounds[name]();
@@ -174,7 +206,7 @@ export function installUiSounds() {
     const control = event.target.closest('button:not(:disabled), a.button, a.nav-item, summary');
     if (!control || control.id === 'ldh' || control.classList.contains('sound-toggle')) return;
     // Resume within the user gesture for browsers with strict audio policies.
-    void soundReady();
+    prepareSound();
     const navigation = control.matches('.nav-item:not([aria-current="page"])');
     setTimeout(() => play(navigation ? 'nav' : 'tap'), 0);
   };

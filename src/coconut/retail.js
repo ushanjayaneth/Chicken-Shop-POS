@@ -3,7 +3,7 @@ import { createCoconutAi } from "./ai.js";
 import { coconutBooks } from "./ai-data.js";
 import { prepareEntries } from "./ai-actions.js";
 import {applyBranding, bindIdentity, discardIdentity, editingIdentity, identityCard, preparePicture} from "./branding.js";
-import { play, setSoundEnabled, soundEnabled, soundReady, subscribeToSound } from "../lib/sound";
+import { play, prepareSound, setSoundEnabled, soundEnabled, subscribeToSound } from "../lib/sound";
 import {
   retailDrawer,
   retailPeriod,
@@ -2774,7 +2774,7 @@ document.addEventListener(
   (event) => {
     const control = event.target.closest?.("button:not(:disabled),.cbar,.workspace-link");
     if (!control || control.matches("#ldh, #sb, #ccSoundSetting")) return;
-    void soundReady();
+    prepareSound();
     setTimeout(() => play("tap"), 0);
   },
   { capture: true, passive: true },
